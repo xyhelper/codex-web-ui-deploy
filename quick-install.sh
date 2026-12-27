@@ -11,6 +11,7 @@
 #   APP_BIND_IP           监听地址（默认 127.0.0.1；临时对外测试可设 0.0.0.0，不推荐明文公网）
 #   APP_PORT              宿主机端口（默认 8002）
 #   CODEX_WEB_UI_TAG      镜像 tag（默认 latest；可固定为 GHCR 版本 tag）
+#   UPDATE_CHECK_SOURCE   可选：版本更新检查源（默认官方公开 GHCR；仅测试/自建公开镜像源覆盖）
 #   CODEX_WEB_UI_REPO_URL 部署仓库地址（默认 GitHub 官方地址；测试/镜像可覆盖）
 #   CODEX_WEB_UI_BRANCH   分支（默认 main）
 set -Eeuo pipefail

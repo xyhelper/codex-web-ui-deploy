@@ -55,7 +55,7 @@ curl -fsS -H "Authorization: Bearer $METRICS_TOKEN" http://127.0.0.1:8002/metric
 ### 2.4 数据库只读检查（内置 postgres）
 
 ```bash
-# 当前迁移版本（当前镜像（v70）迁移版本为 70；以实际输出为准）
+# 当前迁移版本（当前镜像（v71）迁移版本为 71；以实际输出为准）
 docker compose exec -T postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT max(version_id) FROM goose_db_version WHERE is_applied;"'
 # 账号状态（不输出凭据）
 docker compose exec -T postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT id, status, schedulable, cooldown_until FROM codex_accounts WHERE deleted_at IS NULL ORDER BY id;"'
@@ -166,7 +166,7 @@ docker compose exec app sh -c 'wget -T 3 -S -O /dev/null http://host.docker.inte
 | 升级后无法启动，日志含 `apply migrations` 失败 | 迁移失败：磁盘满、数据库权限/连接问题、异常中断或数据库结构被手工改动 | 先看完整日志与磁盘余量；保留现场与备份；不要反复强制启动；必要时用 `scripts/restore.sh` 恢复备份后再排查（先 dry-run） |
 | 忘记/更换了 `CREDENTIALS_ENCRYPTION_KEY` | 账号令牌、远程上游账号保存的对端 API Key、SMTP/支付/存储凭据、邮件队列正文无法解密；表现为账号批量异常、远程账号无法测试/验证、设置显示已配置但测试失败 | **恢复原密钥**（从 `.env` 备份/密码管理器）；若彻底丢失只能重新导入本机账号、重新填写远程账号 Key 与各集成凭据，历史加密邮件正文无法恢复 |
 | 忘记管理员密码 | 无法登录管理后台 | 临时把 `.env` 的 `ADMIN_API_KEY_ENABLED=true` → `./deploy.sh`（或 `docker compose up -d app`）→ 用机器密钥创建新的管理员账号并登录 → 改回 `false` 重建；紧急时不要长期开启机器密钥 |
-| 迁移版本异常（当前镜像 v70 对应迁移版本 70） | 新镜像迁移未执行（`AUTO_MIGRATE=false`）或启动失败 | 确认 `AUTO_MIGRATE=true` 并重建应用（env 变更需 `docker compose up -d app`，外部数据库加 `--no-deps`；或直接 `./deploy.sh`）；首次安装/升级不要关闭自动迁移；版本以 `goose_db_version` 与启动日志为准 |
+| 迁移版本异常（当前镜像 v71 对应迁移版本 71） | 新镜像迁移未执行（`AUTO_MIGRATE=false`）或启动失败 | 确认 `AUTO_MIGRATE=true` 并重建应用（env 变更需 `docker compose up -d app`，外部数据库加 `--no-deps`；或直接 `./deploy.sh`）；首次安装/升级不要关闭自动迁移；版本以 `goose_db_version` 与启动日志为准 |
 | `./deploy.sh` 报"检测到已有数据目录…但缺少 .env"或"检测到已有数据目录…但 .env 中仍有空/占位密钥" | `data/postgres` 或 `data/objects` 非空（已有部署的数据），但 `.env` 丢失或还是模板占位值；脚本为防止误生成新密钥破坏已有数据而中止 | 恢复原 `.env` 备份（`POSTGRES_PASSWORD` 必须与已有数据库一致、`CREDENTIALS_ENCRYPTION_KEY` 必须与加密数据一致）后重试；**不要**为绕过检查而重新生成密钥。若确认要全新安装并丢弃旧数据，先备份再把 `data/` 改名/清空（如 `mv data data.bak-$(date +%Y%m%d-%H%M%S)`）；或使用独立部署目录/项目 |
 | 数据库/迁移回滚 | 应用不自动执行降级迁移 | 升级前先备份；回滚镜像前先 `./deploy.sh --backup`/`scripts/backup.sh`；需要回滚数据时用 `scripts/restore.sh`（先 dry-run），见[升级与回滚](./upgrade.md) |
 
@@ -225,7 +225,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' \
 - **归档安全**：归档含 `.env`（数据库密码、`ADMIN_API_KEY`、`CREDENTIALS_ENCRYPTION_KEY`）与完整业务数据；限制权限（如 `chmod 600`）、加密保管，迁移后清理临时副本与旧归档。
 - **端口/项目/路径**：`.env` 随目录带走（含 `APP_PORT`、`APP_BIND_IP`、`CODEX_WEB_UI_TAG`、`HSTS_MAX_AGE`）；新主机端口不同请先改 `.env`；同机迁移先停旧目录容器，或使用不同 `APP_PORT` 与 `COMPOSE_PROJECT_NAME`；目标主机需安装 Docker/Compose v2。
 - **旧命名卷部署不适用**：私有 `docker-compose.prod.yml` 的 `codex-web-ui-prod_*` 或本仓库早期 `codex-web-ui_postgres_data`/`codex-web-ui_object_data` 的数据不在部署目录内，需先导出到 `./data/` 或 `pg_dump`/`pg_restore`，见[升级与回滚 §从自建部署迁移](./upgrade.md#从自建部署迁移)。
-- **验证**：启动后检查 `/healthz`、管理员登录、账号可解密、`/admin/gateway` 真实聊天确认可用、附件/图片（`data/objects`）、邮件/支付（如启用）。如使用远程上游账号：确认 B/C 的 `/admin/users` 远程上游权限（v67→v68 合并后复核）与 v69「远程上游不使用套餐/订阅」设置/钱包余额、远程账号、验证状态与真实聊天正常；迁移后若 B/C 地址变化需在 A 更新并重新验证，链末端仍需连接 XYHELPER 接入点。如使用 Share 对接（v70）：确认 `/admin/share` 配置/APIAUTH 可用/套餐映射/最近同步/绑定进度；已绑定用户邮箱+密码/Share 登录与套餐到期正常；Share 不可达时邮箱+密码/本地功能正常；关停按 [Share 对接指南 §8](./share.md) 执行。
+- **验证**：启动后检查 `/healthz`、管理员登录、账号可解密、`/admin/gateway` 真实聊天确认可用、附件/图片（`data/objects`）、邮件/支付（如启用）。如使用远程上游账号：确认 B/C 的 `/admin/users` 远程上游权限（v67→v68 合并后复核）与 v69「远程上游不使用套餐/订阅」设置/钱包余额、远程账号、验证状态与真实聊天正常；迁移后若 B/C 地址变化需在 A 更新并重新验证，链末端仍需连接 XYHELPER 接入点。如使用 Share 对接（v70）：确认 `/admin/share` 配置/APIAUTH 可用/套餐映射/最近同步/绑定进度；已绑定用户邮箱+密码/Share 登录与套餐到期正常；Share 不可达时邮箱+密码/本地功能正常；关停按 [Share 对接指南 §8](./share.md) 执行。如使用版本与更新（v71）：打开 `/admin/about` 确认当前版本/提交/迁移版本 71 与检查状态；离线/内网可关闭自动检查；迁移后首次自动检查失败属正常（不影响功能）。
 
 ### 3.12 远程 Codex Web UI 上游账号（链式，v67 起；v68 用户级权限；v69 套餐计费选项）
 
@@ -273,6 +273,25 @@ A（本部署）可把另一套 Codex Web UI 实例（B，推荐 v69+）作为�
 | 改 Share 地址后旧用户无法 Share 登录/邮箱冲突 | 确认重置已删除旧绑定（剩余 Share 同步套餐已本地化保留、本地账号保留）；原用户用邮箱+密码；同邮箱再绑定 409；不保证恢复原关联；非必要不改地址，计划内关停用结束对接。 |
 | 回滚 v69 后 Share 配置/登录/绑定消失 | 预期（迁移 70 down 删除 Share 表/列与账号来源标记；Share 同步套餐转本地管理员订阅；本地账号/密码保留）；优先结束对接而非回滚（指南 §10.3）。 |
 
+### 3.14 版本与更新（v71）
+
+完整说明见[升级与回滚 §3](./upgrade.md#3-版本与更新检查v71)与[管理后台配置指南](./admin.md#版本与更新adminabout)。常见症状：
+
+| 现象 | 可能原因/处理 |
+|---|---|
+| 后台顶栏/`/admin/about` 显示 `dev` 或「无法比较」 | 镜像未注入构建元数据（本地 `go build`/自定义 Docker 构建）或当前为自定义/领先构建；页面仍会显示最新官方版本信息但不提示可更新，属正常；使用官方 `publish-ghcr.sh` 构建/发布镜像后可比较。 |
+| 更新检查显示「检查失败」+ 错误码 | 服务器访问 GHCR 失败：`timeout`/检查超时（10 秒）、`network`/网络错误（DNS/网络/代理）、`http_status`/上游返回异常状态（GHCR 限流/5xx/源响应异常）、`invalid_response`/上游响应异常（manifest/config 无法解析/缺标签）、`source_invalid`/更新源无效；检查服务器出站/DNS/HTTPS 代理（遵循 `HTTPS_PROXY` 等标准 Go 代理变量）、稍后点「立即检查」；离线/内网可在 `/admin/about` 关闭自动检查。失败不会阻塞登录/聊天/管理，检查接口仍 HTTP 200 并在页面显示安全错误。 |
+| 检查失败后横幅消失/不弹 | 设计如此：最近一次检查失败时保留上次最新信息但暂不弹横幅，避免用旧数据催升级；下次成功检查后恢复；`/admin/about` 仍显示上次最新版本与错误码。 |
+| 有可用更新但看不到横幅 | 已忽略该版本（`/admin/about` 点「取消忽略」）；或最近检查失败；或自动检查关闭且尚未手动检查；或当前为 `uncomparable`；导航「版本」提示点只在可提示时显示。忽略状态存于服务端，所有管理员/浏览器一致；出现更新版本会重新提示。 |
+| 想关闭自动检查/离线/内网 | `/admin/about` → 更新检查设置关闭「启用自动检查」；关闭后后台 worker 不再访问 GHCR，**手动「立即检查」仍可用**；失败只记录安全警告、不影响使用；已有最新信息/忽略状态保留。不会因关闭而停止核心功能。 |
+| 自建/私有镜像源 | 默认只查官方公开 GHCR；自建/测试公开镜像源由运维在 `.env` 设 `UPDATE_CHECK_SOURCE`（格式 `http(s)://host[:port]/<owner>/<repo>`；非 loopback 必须 HTTPS；不可含凭据/查询参数/片段；不支持需认证的私有 registry；非法值**启动失败**）；改后 `./deploy.sh` 或 `docker compose up -d app`；后台不可编辑 URL，如源不可匿名读取请关闭自动检查/忽略提示。 |
+| 启动失败并提示更新源非法 | `UPDATE_CHECK_SOURCE` 格式不对（缺 owner/repo、带凭据/query/fragment、非 loopback 用了 http 等）；按 3.3/升级文档修正 `.env` 为 `http(s)://host[:port]/<owner>/<repo>`（非 loopback 用 HTTPS）或留空回官方源后重建应用。 |
+| 版本页提示「迁移版本落后」/迁移警告 | 当前二进制预期迁移版本（71）大于数据库已应用版本：`AUTO_MIGRATE=false`、迁移失败/未重启；看 `docker compose logs app`、`goose_db_version` 与磁盘/数据库连接；确认 `AUTO_MIGRATE=true` 后重建应用或按升级流程处理；版本页不会自动执行迁移。 |
+| 升级后仍显示旧版本/没有更新提示 | 确认已拉取新镜像并重建（`docker compose images app`、镜像 tag）；页面每 5 分钟刷新，可点「立即检查」或刷新浏览器；比较基于当前运行二进制实时计算，不会因旧缓存误报；旧版本（< v71）没有 `/admin/about`，需升级后才有。 |
+| 发现更新但想自动升级 | v71 只提示，不下载镜像、不重启、不修改 tag、不接入 watchtower；请按 `./deploy.sh --backup` 或固定 `CODEX_WEB_UI_TAG` 受控升级。watchtower 仍为独立可选组件（风险见升级文档），与更新检查互不替代。 |
+| 多实例共享同一数据库时自动检查/提示不一致 | 每个实例各自运行后台检查 worker（单实例假设）；更新检查设置/忽略版本/最近结果共享同一数据库，但各实例按自身运行版本计算提示；本部署不提供多实例/HA 协调，生产按单实例使用。 |
+| 回滚到 v70 后版本页/横幅消失 | 预期：v70 无该页面；迁移 71 仅新增更新检查设置，v70 不读取，通常无需回滚数据库；忽略/检查设置保留但不生效。 |
+
 ## 4. 明确不要做
 
 - **不要更换 `CREDENTIALS_ENCRYPTION_KEY`**（已有账号/凭据/SMTP/支付/存储配置/邮件队列后）；不要删除 `.env`，也不要在已有数据目录上重新生成密钥。
@@ -284,5 +303,6 @@ A（本部署）可把另一套 Codex Web UI 实例（B，推荐 v69+）作为�
 - **不要配置循环链/远程上游环**（如 A→B→A、B→C→B），也不要依赖环的“有限成功”；超限/成环在 8 跳内受限，可能影响账号状态。
 - **不要把未接入 XYHELPER 接入点的兼容网关/普通代理当作远程上游**，也不要让透明反代改写鉴权或缓冲流式响应；v68 起远程上游权限是**用户级**，不要给管理员或普通用户开启「允许作为远程上游」（其全部 API Key 都会继承；确需作为远程上游时用专用 peer 用户），也不要在 `/admin/api-keys` 寻找按 Key 开关。v69 起「远程上游不使用套餐/订阅」同样是用户级：开启后套餐限额不再限制 peer 流量，不要在大额钱包/共用用户上随意开启，需以有限钱包余额/充值控制并监控；该选项仅在 peer 权限开启时生效。
 - **不要手工删除/修改 Share 表或直接改账号来源/Share 同步标记**（除官方回滚/文档流程且有备份）；不要用回滚 v69 代替「结束 Share 对接」；不要为 Share 临时故障随意改 Share 地址（会重置旧绑定）；不要在未备份时结束对接/回滚；不要把 Share 使用码/APIAUTH 粘贴到工单/聊天/截图/日志（本应用不保存使用码、不写日志；管理页不回显 APIAUTH）。
+- **不要指望自动升级或把更新横幅当作升级完成**：v71 只提示（不下载镜像/不重启/不改 tag）；升级仍用 `./deploy.sh --backup` 或固定 tag；不要给 `UPDATE_CHECK_SOURCE` 填凭据/查询参数/私网 HTTP（非 loopback 必须 HTTPS），不要把需认证的私有 registry 当作更新源；不要手工改更新检查设置/缓存（除官方回滚且有备份）；不要把更新源配置进管理后台或暴露 `/admin/about` 给普通用户；更新检查只访问公开 GHCR 元数据，不要据此认为会发送站点/用户数据或自动升级。
 - **不要在管理后台之外直接改数据库设置**（除官方脚本/文档明确的应急步骤）；不要用旧环境变量覆盖产品设置。
 - **不要在排查时使用 `--force` 升级或启用 watchtower 自动更新**，除非已确认可以接受中断进行中的生成。

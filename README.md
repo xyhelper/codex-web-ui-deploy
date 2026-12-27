@@ -1,15 +1,15 @@
 # Codex Web UI 部署仓库
 
-[Codex Web UI](https://github.com/xyhelper/codex-web-ui-deploy) 的公开部署仓库：使用官方 GHCR 镜像 + PostgreSQL，一条命令即可部署多用户 Codex 网页工作台。支持 Codex 账号池、远程 Codex Web UI 上游账号（链式转发）、**Share 对接（chatgpt-share-server 使用码登录/首次绑定/套餐同步/结束对接）**、按量计费与 USD 额度、套餐/订阅/支付、API Key 与桌面 Codex 接入、注册/邮箱认证与通知、MCP/Skills、内容审计、请求日志、告警等能力。
+[Codex Web UI](https://github.com/xyhelper/codex-web-ui-deploy) 的公开部署仓库：使用官方 GHCR 镜像 + PostgreSQL，一条命令即可部署多用户 Codex 网页工作台。支持 Codex 账号池、远程 Codex Web UI 上游账号（链式转发）、**Share 对接（chatgpt-share-server 使用码登录/首次绑定/套餐同步/结束对接）**、**版本与更新（当前版本/迁移版本查看、新版本检查提示，不自动升级）**、按量计费与 USD 额度、套餐/订阅/支付、API Key 与桌面 Codex 接入、注册/邮箱认证与通知、MCP/Skills、内容审计、请求日志、告警等能力。
 
-- 镜像：`ghcr.io/xyhelper/codex-web-ui:latest`（公开包；当前版本 v70）
+- 镜像：`ghcr.io/xyhelper/codex-web-ui:latest`（公开包；当前版本 v71）
 - 默认入口：`http://127.0.0.1:8002`（仅本机；对外请配 HTTPS 反向代理）
 - 所有产品设置都在**管理后台 UI/数据库**中配置，`.env` 只保留启动引导/基础设施/安全项；**没有** `CHATPROXY`、`IMAGE_GENERATION_*`、`WEB_SEARCH_*`、`SMTP_*`、`REGISTRATION_*` 等产品环境变量。
 
 ![登录](docs/images/login.png)
 ![对话](docs/images/chat-home.png)
 
-> 更多预览见 [界面预览](docs/preview/README.md)；v69 远程上游账号、用户级权限与套餐计费界面见[远程 Codex Web UI 上游账号预览](docs/preview/README.md#远程-codex-web-ui-上游账号v67-起v68-用户级权限v69-套餐计费选项)；v70 Share 对接界面见[Share 对接预览](docs/preview/README.md#share-对接v70)。截图来自全新测试部署（仅含测试管理员/测试数据，不含真实账号与令牌）。
+> 更多预览见 [界面预览](docs/preview/README.md)；v69 远程上游账号、用户级权限与套餐计费界面见[远程 Codex Web UI 上游账号预览](docs/preview/README.md#远程-codex-web-ui-上游账号v67-起v68-用户级权限v69-套餐计费选项)；v70 Share 对接界面见[Share 对接预览](docs/preview/README.md#share-对接v70)；v71 版本与更新页面/横幅见[版本与更新预览](docs/preview/README.md#版本与更新v71)。截图来自全新测试部署（仅含测试管理员/测试数据，不含真实账号与令牌）。
 
 ## 使用前必看
 
@@ -22,6 +22,7 @@
 | 安装、配置、上游、备份、升级、排障文档与界面预览 | 域名、DNS、TLS 证书与反向代理（推荐 Caddy/Nginx） |
 | 管理后台全部功能与默认数据（12 条模型价格等） | SMTP 邮箱、支付渠道、S3/R2 对象存储等第三方凭据 |
 | Share 用户登录/套餐同步/结束对接能力（v70；可选） | **chatgpt-share-server（Share）实例及其管理端 API/APIAUTH**：需自行准备并在 `/admin/share` 配置；结束对接后可独立运行 |
+| 版本与更新页（`/admin/about`）、当前版本/迁移版本查看、新版本检查提示（v71；**不自动升级**） | **自动升级/自动下载镜像/自动重启**：更新检查只提示，升级仍由管理员执行 `./deploy.sh --backup` 或固定 tag 受控升级 |
 
 ### 前置条件
 
@@ -30,6 +31,7 @@
 - 一个 **XYHELPER 接入点**：本机 Codex 账号只支持 XYHELPER 接入点，不支持其他代理、自建反代或第三方中转；请从 xyhelper 官方渠道获取接入点地址，并在管理后台 `/admin/gateway` 配置。使用链式远程 Codex Web UI 上游账号时，链末端实例仍必须连接 XYHELPER 接入点。详见 [上游接入点指南](docs/config/upstream.md)。
 - 至少一个可用的 **Codex 账号**（可先部署后在后台导入，或添加远程 Codex Web UI 上游账号；见[链式远程上游](#链式远程上游可选v67-起v68-用户级权限v69-套餐计费选项)）。
 - （可选）**Share 对接**：已有 chatgpt-share-server 实例及其管理端 API 地址/APIAUTH、用于映射的本地套餐、按需 SMTP 邮件服务；配置与关停见 [Share 对接指南](docs/config/share.md)。不启用时不影响既有部署。
+- （可选）**版本与更新检查**：默认每 6 小时从官方公开 GHCR 读取 `latest` 元数据（默认只访问 `ghcr.io`、不下载镜像、不发送站点/用户数据）；完全离线/内网环境可关闭自动检查，不影响核心功能；使用自建/测试公开镜像源时才需设置 `UPDATE_CHECK_SOURCE`。详见[版本与更新](#版本与更新v71)。
 - 对外服务建议准备**域名 + HTTPS**；`8002` 默认仅监听本机，不要在没有 TLS 的情况下直接暴露到公网。
 
 ### 安全密钥须知
@@ -89,7 +91,7 @@ curl -X POST "http://127.0.0.1:8002/api/admin/users" \
 
 确认管理员登录正常后，可关闭机器密钥：在 `.env` 设 `ADMIN_API_KEY_ENABLED=false`，执行 `./deploy.sh`。
 
-> 首次启动自动执行数据库迁移（当前迁移版本 70），新库会自动写入 12 条 Codex 模型价格；**没有任何用户、Codex 账号、远程上游账号、套餐/充值卡**，注册/邮件默认关闭，Share 对接默认关闭，用户级「允许作为远程上游」与「远程上游不使用套餐/订阅」默认关闭，上游网关默认未配置。
+> 首次启动自动执行数据库迁移（当前迁移版本 71），新库会自动写入 12 条 Codex 模型价格；**没有任何用户、Codex 账号、远程上游账号、套餐/充值卡**，注册/邮件默认关闭，Share 对接默认关闭，用户级「允许作为远程上游」与「远程上游不使用套餐/订阅」默认关闭，上游网关默认未配置；**版本与更新自动检查默认开启（每 6 小时，只读公开 GHCR 标签；可在 `/admin/about` 关闭）**。
 
 ## 首次配置（管理后台）
 
@@ -137,6 +139,19 @@ v70 起可将 **chatgpt-share-server（Share）** 用户接入本部署：Share 
 5. **日常**：`/admin/share` 查看已绑定/未绑定、Share 管理/本地管理、最近同步状态/错误；可 **立即同步**、对已绑定用户覆盖套餐、导出未绑定 CSV（不含使用码/APIAUTH）；Share 到期/撤销自动拒绝 Share 登录并处理 Share 同步套餐，邮箱+密码、本地钱包/本地套餐继续。
 6. **关停/独立运行（重要）**：计划内退出请用 **结束 Share 对接（retire）**（可离线）：先备份、导出未绑定 CSV 并通知绑定、通知用户改用邮箱+密码 → 「结束 Share 对接」确认（有未绑定用户时需勾选确认；Share 不可达时提示离线结束）→ 验证结束摘要/已迁移账号/原 Share 同步套餐转为本地管理且保留到期/套餐/用量、本地账号/会话/API Key 不变 → 关闭 Share 服务；结束后仍可「重新配置并启用」重新接入。**优先结束对接，不要用回滚 v69 代替**（回滚会丢 Share 表/绑定/配置）。详细 runbook 见 [Share 对接指南 §8–§9](docs/config/share.md#8-结束-share-对接retire与独立运行-runbook)。
 
+### 版本与更新（v71）
+
+v71 起管理员可在后台查看当前运行版本与数据库迁移版本，并在官方发布新镜像时看到**可忽略、可关闭、不会自动升级**的提示。开发构建/自定义镜像不会误报可更新。
+
+- **查看当前版本**：任意管理页面顶栏的版本链接（如 `v20261227-xxxxxxx` / `dev`），或左侧导航「版本」→ **`/admin/about`「版本与更新」**：镜像版本 tag、Git 提交、构建时间、数据库迁移版本与预期迁移版本（不一致时页面警告，不自动修复）；`dev`/缺少构建元数据时标记「开发构建」/无法比较。
+- **更新状态**：`/admin/about`「更新状态」显示 已是最新 / 有可用更新 / 无法比较 / 尚未检查 / 检查失败 / 已忽略此版本、最新版本/发布时间/镜像 digest、最近检查时间、检查源与安全错误；操作：**立即检查**、**忽略此版本** / **取消忽略**；升级提示指向 `./deploy.sh --backup` 与本仓库升级/CHANGELOG。
+- **自动检查**：默认**开启**，每 **6 小时**检查一次（可在 `/admin/about` 用「启用自动检查」「检查间隔（小时）」关闭或改为 1–168 小时）；关闭后后台不再自动访问 GHCR，**手动「立即检查」仍可用**。检查由服务端匿名读取公开 GHCR 包 `ghcr.io/xyhelper/codex-web-ui:latest` 的 OCI 标签（版本/提交/构建时间）与 digest（主仓库私有，不使用 GitHub Releases；**不拉取镜像层、不下载镜像**）；总超时约 10 秒，失败只记录安全摘要（超时/网络/HTTP 状态/响应异常等），不阻塞登录/聊天/管理。
+- **新版本提示**：当最新镜像发布时间晚于当前构建时间且提交/版本不同，管理后台所有页面显示更新横幅「发现新版本 `<最新版本>`（当前 `<当前版本>`）」+「查看更新」→ `/admin/about` +「忽略此版本」；导航「版本」显示提示点。忽略状态保存在服务端（所有管理员/浏览器一致），出现更新版本会重新提示；检查失败时保留上次最新信息但暂不弹横幅，避免用旧数据催升级。
+- **只提示、不自动升级**：不下载/执行镜像、不重启容器、不修改部署文件、不接入 watchtower；升级仍由管理员在低峰执行 `./deploy.sh --backup`（或固定 `CODEX_WEB_UI_TAG` 受控升级）。本仓库可选 watchtower 与更新检查互不替代。
+- **隐私与权限**：更新检查仅管理员可见；只从服务端访问 GHCR（默认 `ghcr.io`）的 token/manifest/config 元数据，不访问其他站点、不发送站点 URL/用户/会话/数据、无遥测；不记录令牌/请求头/上游响应体；不新增公开 API（`/api/admin/system/version*` 仅管理员会话或机器密钥）。
+- **自定义更新源（可选 bootstrap）**：默认官方 `https://ghcr.io/xyhelper/codex-web-ui`；仅测试/自建公开镜像源时在 `.env` 设置 `UPDATE_CHECK_SOURCE`（格式 `http(s)://host[:port]/<owner>/<repo>`；非 loopback 必须 HTTPS；不可含凭据/查询参数/片段；不支持需认证的私有 registry；非法值启动失败），保存后 `./deploy.sh` 或 `docker compose up -d app` 重建应用容器生效；后台不提供 URL 编辑。
+- **离线/内网**：关闭自动检查即可（启动后首次失败只记录警告、不影响使用）；或指向内网公开 GHCR 兼容镜像源。升级后到 `/admin/about` 核对版本、提交、迁移版本（当前 71）与最新检查结果；回滚/迁移详见[升级与回滚](docs/config/upgrade.md)。
+
 ## 服务与端口
 
 | 服务 | 位置 | 说明 |
@@ -181,9 +196,9 @@ cd /opt/codex-web-ui
 
 ## 配置
 
-- `.env` 仅保留启动引导/基础设施/安全项：数据库（`POSTGRES_*` / 可选 `PROD_DATABASE_URL`）、管理员密钥（`ADMIN_API_KEY` / `ADMIN_API_KEY_ENABLED`）、加密根密钥（`CREDENTIALS_ENCRYPTION_KEY`）、入口（`APP_BIND_IP` / `APP_PORT`）、镜像 tag（`CODEX_WEB_UI_TAG`）、会话/迁移/HSTS（`SESSION_TTL` / `AUTO_MIGRATE` / `HSTS_MAX_AGE`）、可选 `METRICS_TOKEN`、`OBJECT_STORAGE_DIR`、`TZ`、`COMPOSE_PROFILES`。逐项说明与约束见 [部署配置](docs/config/README.md) 与 [.env.example](.env.example)。
+- `.env` 仅保留启动引导/基础设施/安全项：数据库（`POSTGRES_*` / 可选 `PROD_DATABASE_URL`）、管理员密钥（`ADMIN_API_KEY` / `ADMIN_API_KEY_ENABLED`）、加密根密钥（`CREDENTIALS_ENCRYPTION_KEY`）、入口（`APP_BIND_IP` / `APP_PORT`）、镜像 tag（`CODEX_WEB_UI_TAG`）、会话/迁移/HSTS（`SESSION_TTL` / `AUTO_MIGRATE` / `HSTS_MAX_AGE`）、可选 `METRICS_TOKEN`、`OBJECT_STORAGE_DIR`、`TZ`、`COMPOSE_PROFILES`；可选 bootstrap `UPDATE_CHECK_SOURCE`（版本与更新检查的公开镜像源，默认官方 GHCR，仅测试/自建公开镜像源时设置；非法值启动失败）。逐项说明与约束见 [部署配置](docs/config/README.md) 与 [.env.example](.env.example)。
 - 外部 PostgreSQL：在 `.env` 填 `PROD_DATABASE_URL`，`./deploy.sh` 会自动跳过内置 `postgres` 并只启动 `app`（`--no-deps`）；备份/恢复脚本支持外部库，详见 [部署配置](docs/config/README.md) 与 [备份与恢复](docs/config/backup.md)。
-- 镜像版本：`CODEX_WEB_UI_TAG` 默认 `latest`，可固定为 GHCR 版本 tag（如 `v20261226-c93880a`）。可用 tag 见 GHCR 包页面或 `docker pull` 日志。
+- 镜像版本：`CODEX_WEB_UI_TAG` 默认 `latest`，可固定为 GHCR 版本 tag（如 `v20261226-c93880a`）。可用 tag 见 GHCR 包页面或 `docker pull` 日志。更新检查提示不会修改 tag；受控升级/离线与 `UPDATE_CHECK_SOURCE` 详见[版本与更新](#版本与更新v71)与[升级与回滚](docs/config/upgrade.md)。
 - 所有产品/业务设置都在 `/admin/*`，升级后旧产品环境变量被忽略；不要通过修改 compose 来开启功能，详见 [管理后台配置指南](docs/config/admin.md)。
 
 ## 反向代理与 HTTPS
@@ -249,10 +264,11 @@ cd codex-web-ui
 
 - 默认会等待进行中的生成结束（`messages.status='streaming'` 为 0，最长 180 秒；`--wait-seconds` 可调），避免硬中断用户对话；超时会中止并提示，确认可中断后再用 `--force`。
 - `./deploy.sh` 会保留 `.env` 中所有真实密钥/配置，仅补全空/占位项；检测到已有 `data/` 数据目录但 `.env` 缺失或密钥为空/占位时会**拒绝启动**并提示恢复原 `.env`，不会覆盖已有数据。
-- 受控升级：在 `.env` 将 `CODEX_WEB_UI_TAG` 固定为具体版本 tag，确认无误后再升级；`./deploy.sh` 成功后会清理悬空镜像，但带 tag 的版本仍可从 GHCR 拉取。
-- **回滚**：数据库迁移只向前执行，没有自动降级。回滚镜像前请确认兼容性或使用升级前备份恢复（`scripts/restore.sh`）；不要只回滚镜像而不评估数据库结构变化。远程上游账号为 v67 新增能力，旧镜像（< v67）不支持；v69→v68 回滚会移除用户级「远程上游不使用套餐/订阅」设置（该设置丢失；远程账号与用户级权限保留，peer 请求恢复套餐/钱包）；v68→v67 回滚会把用户级远程上游权限写回该用户现有各 Key（远程账号保留；无 Key 的用户标记不保留，v67 新建 Key 默认无权限）；回滚到 < v67 仍会删除远程账号。**v70→v69 回滚**：Share 迁移 down 会把 Share 同步订阅转为本地管理员订阅（保留到期/套餐/用量）并删除 Share 配置/绑定/票据/来源标记；本地账号/密码/本地套餐保留，但 Share 登录/绑定/配置消失、绑定关系不恢复（优先用「结束 Share 对接」）。回滚前请先备份。
+- 受控升级：在 `.env` 将 `CODEX_WEB_UI_TAG` 固定为具体版本 tag，确认无误后再升级；`./deploy.sh` 成功后会清理悬空镜像，但带 tag 的版本仍可从 GHCR 拉取。更新提示始终指向 `latest` 通道，不会自动改 tag；使用固定 tag 时请以实际镜像版本为准，勿把「可更新」当作已升级。
+- **版本与更新提示（v71）**：`/admin/about`「版本与更新」只提供版本查看/新版本提示，**不会自动升级**；看到「发现新版本」后按本流程 `./deploy.sh --backup` 升级。可先点「立即检查」确认，升级后打开 `/admin/about` 核对当前版本/提交/构建时间、迁移版本（71）、检查状态与最新版本；若自动检查关闭，可手动检查。离线/内网可关闭自动检查或设置 `UPDATE_CHECK_SOURCE`（见[配置](#配置)）。旧版本镜像（< v71）没有 `/admin/about`，升级前无需配置；迁移 71 只新增更新检查设置，默认开启自动检查。
+- **回滚**：数据库迁移只向前执行，没有自动降级。回滚镜像前请确认兼容性或使用升级前备份恢复（`scripts/restore.sh`）；不要只回滚镜像而不评估数据库结构变化。远程上游账号为 v67 新增能力，旧镜像（< v67）不支持；v69→v68 回滚会移除用户级「远程上游不使用套餐/订阅」设置（该设置丢失；远程账号与用户级权限保留，peer 请求恢复套餐/钱包）；v68→v67 回滚会把用户级远程上游权限写回该用户现有各 Key（远程账号保留；无 Key 的用户标记不保留，v67 新建 Key 默认无权限）；回滚到 < v67 仍会删除远程账号。**v71→v70 回滚**：迁移 71 仅新增更新检查设置；v70 不读取该表，回滚 v70 镜像通常无需回滚数据库（迁移保持向前；如确需清理再由维护者手工执行迁移 71 Down，非必需）。回滚后版本与更新页/横幅消失、更新检查设置被忽略，属预期；如使用升级前备份恢复则同时恢复。**v70→v69 回滚**：Share 迁移 down 会把 Share 同步订阅转为本地管理员订阅（保留到期/套餐/用量）并删除 Share 配置/绑定/票据/来源标记；本地账号/密码/本地套餐保留，但 Share 登录/绑定/配置消失、绑定关系不恢复（优先用「结束 Share 对接」）。回滚前请先备份。
 - **不要** `git reset --hard`、`git checkout .` 或删除 `data/` 来升级/排障——会丢失本地改动/数据。升级只需 `./deploy.sh`，无需拉取仓库文件；停止服务后整目录打包迁移见[数据目录与整目录迁移](#数据目录与整目录迁移)。
-- 自动更新：默认关闭。如确需自动更新，可在 `.env` 设 `COMPOSE_PROFILES=watchtower`（仅更新 app，镜像 scope 限定）；它**不会等待生成结束、不会自动备份**，可能中断生成并触发迁移，生产不推荐。可用宿主机 cron 定时执行 `./deploy.sh --backup` 代替。
+- 自动更新（watchtower，默认关闭；与 v71「版本与更新检查」不同——后者只提示、不升级）：如确需自动更新，可在 `.env` 设 `COMPOSE_PROFILES=watchtower`（仅更新 app，镜像 scope 限定）；它**不会等待生成结束、不会自动备份**，可能中断生成并触发迁移，生产不推荐。可用宿主机 cron 定时执行 `./deploy.sh --backup` 代替。
 - 详细升级/回滚/迁移步骤见 [升级与回滚](docs/config/upgrade.md) 与 [CHANGELOG](CHANGELOG.md)。
 
 ## 备份与恢复
@@ -290,10 +306,15 @@ scripts/backup.sh --no-objects
 - **邮件/注册**：启用注册前先配 SMTP 并测试；`public_base_url` 必须是对外 HTTPS 域名，否则验证/重置链接错误；SMTP 密码与邮件正文加密存储，管理端不回显正文/密码。
 - **远程 Codex Web UI 上游链（v67 起；v68 用户级权限；v69 套餐计费选项）**：只接入你确认安全的 Codex Web UI 实例（推荐 v69+）；每跳使用专用 peer 用户的 API Key，并在对端 `/admin/users` 为**该用户**开启「允许作为远程上游」（该用户全部 Key 继承；不要与管理员/普通用户共用）；按最小权限设置额度/套餐/钱包/模型/限流；如需 peer 请求只扣余额、不消耗套餐/订阅，同时开启「远程上游不使用套餐/订阅」（仅 peer 请求生效；钱包不足会 402 并使链失败；套餐限额不再限制 peer 流量，请以有限钱包余额/充值控制）；远程账号验证通过后才调度；链最多 8 跳且不要配置循环（超限/成环会在 8 跳内被拒绝或在末端终止；末端有可用 Codex 时可能有限成功，不要依赖）；每跳各自计费，跨跳不自动退款；对端关闭用户权限、禁用用户或撤销 Key 会使远程账号不可用；v69→v68 回滚丢失 「不使用套餐」设置，v68/v67 对端无该设置。
 - **Share 对接（v70）**：`/admin/share` 仅管理员；Share 地址与 APIAUTH 在后台配置（无环境变量）；APIAUTH 加密保存、只写不回显、不写日志；Share 使用码不保存、不写日志/审计、不回显（列表仅掩码；导出 CSV 不含使用码/APIAUTH）；首次绑定前不创建本地账号/会话；绑定票据/验证码仅存哈希（票据 10 分钟一次性；验证码 6 位/10 分钟/5 次/60 秒）；登录/发码/绑定限流（单实例进程内）；结束对接清空 APIAUTH/地址/映射并作废票据/验证码，不撤销本地会话/API Key；请通过 HTTPS 访问、限制 Share 管理端权限并轮换 APIAUTH；计划内退出用「结束 Share 对接」而非回滚 v69（详见 [Share 对接指南](docs/config/share.md)）。
+- **版本与更新（v71）**：更新检查仅访问公开 GHCR（默认 `ghcr.io`，可由运维用 bootstrap `UPDATE_CHECK_SOURCE` 覆盖）的 tag/manifest/config 元数据，不拉取镜像、不自动升级/重启、无遥测、不发送站点/用户/会话数据；仅管理员可见；只记录安全错误摘要，不记录令牌/请求头/响应体；默认自动检查每 6 小时、可在 `/admin/about` 关闭（手动检查仍可用）；`UPDATE_CHECK_SOURCE` 由运维在 `.env` 配置、后台不可编辑，禁止填凭据，非 loopback 必须 HTTPS，非法值启动失败；不支持需认证的私有 registry。
 - **备份**：备份文件含用户/账单数据，请存放在受限目录/加密介质并异地保存；不要放进 Web 根目录或提交 Git。
 
 ## 常见问题
 
+- 后台看不到新版本提示/版本页显示「无法比较」：`dev`/未注入构建元数据的本地或自定义构建、自定义/领先构建、最新镜像缺少标签时会显示「无法比较」，不会误报可更新；使用官方发布镜像（`publish-ghcr.sh` 构建）后可比较。检查失败（超时/网络/限流/响应异常）时保留上次最新信息但暂不弹横幅，手动「立即检查」或看 `/admin/about` 错误码后重试；离线可关闭自动检查。
+- 想关闭自动更新检查/使用内网或私有镜像源：`/admin/about` 关闭「自动检查」后仅手动检查会访问 GHCR，不影响核心功能；自建/测试公开镜像源可在 `.env` 设 `UPDATE_CHECK_SOURCE`（格式 `http(s)://host[:port]/<owner>/<repo>`；非 loopback 必须 HTTPS；不含凭据；不支持需认证的私有 registry），保存后 `./deploy.sh` 或 `docker compose up -d app` 生效。
+- 版本页提示「迁移版本落后」：二进制预期迁移版本（当前 71）大于数据库已应用版本；检查 `AUTO_MIGRATE=true`、启动日志/迁移失败原因，重启或按升级流程完成迁移；该页面不会自动执行迁移。
+- 为什么有更新但不能自动升级/升级后仍显示旧版本：本功能**只提示不升级**；请按 `./deploy.sh --backup` 或固定 tag 升级（升级后浏览器刷新/等最多 5 分钟或点「立即检查」；比较基于当前运行二进制实时计算，重启后自动更新）。
 - 聊天失败/提示上游不可用：`/admin/gateway` 未配置、接入点不可达，或填写的不是 XYHELPER 接入点；先看管理端「上游网关」页面提示与 `docker compose logs app`。本机 Codex 账号仅支持 XYHELPER 接入点，详见 [上游接入点指南](docs/config/upstream.md)。
 - 添加远程 Codex Web UI 上游账号后不能聊天/显示「待验证」：先确认 B/C 已升级到 **v69+**，B 的 API Key 所属用户在 `/admin/users` 已开启「允许作为远程上游」（该用户全部 Key 继承；如开启「不使用套餐」还需钱包余额充足），末端实例已连接 XYHELPER 接入点且有可用 Codex 账号与额度；在 `/admin/accounts` 先「测试连接」再「验证接入点」，多级链自下而上验证（B 验证 C，A 验证 B）。详见 [上游接入点指南 §4](docs/config/upstream.md#4-远程-codex-web-ui-上游账号链式v67)。
 - 远程账号提示「B 的该 API Key 所属用户未开启远程上游权限」或链上无可用账号：到对应下游实例的 `/admin/users` 为所用 Key 的所属用户开启「允许作为远程上游」（关闭后该用户全部 Key 失效，轮换 Key 无需重开）、检查该用户余额/额度/钱包/并发/模型；或改用其他已开启用户的 Key；修复后在 A 侧重新测试/验证或清除错误。「测试连接」与「验证接入点」都会校验该用户权限（未开启时测试连接 `ok=false`/模型为空）；运行中请求会被 B 拒绝（403 `该用户未开启远程上游权限`，透传，不自动换号/标错；旧 v67 B 为 `API Key 未开启远程上游权限`）。
@@ -317,11 +338,11 @@ scripts/backup.sh --no-objects
 
 - [安装指南](docs/install/README.md)：系统准备、一键/手动安装、首个管理员、反向代理/HTTPS、常用命令、升级概览。
 - [部署配置](docs/config/README.md)：`.env` 全表、密钥约束、外部 PostgreSQL、镜像 tag、`./data` 数据目录与安全边界。
-- [管理后台配置指南](docs/config/admin.md)：首次配置顺序、18 个管理页逐项说明（含 `/admin/share` Share 对接）、默认值与安全建议。
+- [管理后台配置指南](docs/config/admin.md)：首次配置顺序、19 个管理页逐项说明（含 `/admin/share` Share 对接、`/admin/about` 版本与更新）、默认值与安全建议。
 - [Share 对接指南](docs/config/share.md)：Share 使用码登录、首次绑定邮箱+密码、套餐映射/同步、本地购买转换、未绑定导出、**结束对接/独立运行/重新接入/回滚 v69 runbook**、安全与排障。
 - [上游接入点指南（XYHELPER 接入点）](docs/config/upstream.md)：获取/配置 XYHELPER 接入点、`/admin/gateway`、Codex 账号导入与健康、**远程 Codex Web UI 上游账号（v67 起；v68 用户级权限；v69 远程上游套餐计费选项）**、常见症状与 FAQ。
 - [备份与恢复](docs/config/backup.md)：脚本/手动备份、恢复演练、S3/R2、密钥与迁移。
-- [升级与回滚](docs/config/upgrade.md)：备份、安全等待、固定 tag、回滚限制、watchtower/cron、整目录迁移、自建/命名卷部署迁移。
+- [升级与回滚](docs/config/upgrade.md)：备份、安全等待、固定 tag、版本与更新检查/升级提示、不自动升级/watchtower 边界、离线/私有镜像源、回滚限制（含 v71→v70）、整目录迁移、自建/命名卷部署迁移。
 - [故障排查](docs/config/troubleshooting.md)：健康/指标/日志语义、常见错误表、不要做的事。
 - [界面预览](docs/preview/README.md) · [变更日志](CHANGELOG.md)
 
@@ -331,6 +352,7 @@ scripts/backup.sh --no-objects
 - 本仓库不包含 XYHELPER 接入点、Codex 账号、远程 Codex Web UI 上游实例、**chatgpt-share-server（Share）实例及其管理端 API/APIAUTH**、邮件/支付/对象存储服务；文档不声称已实测外部 SMTP、支付渠道或接入点，请以实际环境测试为准；本机 Codex 账号与远程链末端仅支持 XYHELPER 接入点。
 - 远程 Codex Web UI 上游账号（v67 起；v68 用户级权限；v69 套餐计费选项）：仅支持 Codex Web UI 实例链式转发（推荐 v69+；v67/v68 旧权限与计费兼容见[升级与回滚](docs/config/upgrade.md)），最多 8 跳 Codex Web UI 远程转发（透明反代不计，勿配循环）；每跳需专用 peer 用户的 API Key，且对端管理员在 `/admin/users` 为该用户开启「允许作为远程上游」（该用户全部 Key 继承；API Key 页面只读；关闭即全部失效；轮换 Key 无需重开）；v69 起可在同一用户开启「远程上游不使用套餐/订阅」：peer 请求只扣钱包、不消耗套餐/订阅，钱包不足返回 402（即使套餐有额度），普通请求仍按套餐/订阅；A 侧无该字段，A 自己的用户计费不受影响；每跳独立设置，开启后套餐限额不再限制 peer 流量；每跳分别计费、跨跳不自动退款；不支持听写、远程账号用量/重置卡、OAuth/重新授权/刷新凭据、额度自动暂停；不自动同步模型价格/用户/Key/钱包/计费方式/MCP/审计配置；不支持 WebSocket、无限链/循环链（循环链会在 8 跳内被拒绝或在末端终止；末端有可用 Codex 时可能有限成功，不要依赖，建议避免）；v67→v68 升级会把旧按 Key 权限合并到用户（升级后复核）；v69→v68 回滚会丢失 「不使用套餐」设置（远程账号与用户级权限保留）；v68→v67 回滚把用户标记写回现有 Key、远程账号保留，<v67 仍不支持远程账号；未接入 XYHELPER 接入点的兼容网关/其他代理不受支持；实例间透明反代须原样透传鉴权与流式响应。
 - Share 对接（v70）：仅支持 chatgpt-share-server 用户接入（使用码登录/首次绑定/映射同步）；不修改 Share 代码/数据；套餐映射为本地套餐且到期=Share 到期；本地购买/兑换/管理员发放会转本地管理；Share 到期/撤销只影响 Share 登录与 Share 同步套餐，邮箱+密码/本地套餐/钱包/API Key 继续；支持离线结束对接（转本地管理、保留到期/套餐/用量、可重新接入）；回滚 v69 会丢 Share 配置/绑定/来源；改 Share 地址会重置旧绑定（不保证原账号恢复 Share 登录）；详见 [Share 对接指南](docs/config/share.md)。
+- 版本与更新（v71）：只查看当前版本/迁移版本并检查公开 GHCR 最新标签；**不下载镜像、不自动升级/重启**；只访问公开 GHCR（默认 `ghcr.io`，或运维 bootstrap `UPDATE_CHECK_SOURCE` 指向的公开镜像源），无遥测、不发送站点/用户数据；不支持需认证的私有 registry；`dev`/自定义/领先构建显示「无法比较」不提示更新；更新提示可能滞后/受网络影响，升级仍以本仓库 `./deploy.sh --backup`/固定 tag 流程为准。
 - 自动更新（watchtower）默认关闭且不推荐用于生产；升级前请备份并等待空闲。
 - 本部署仓库的 smoke 验收覆盖：全新安装（内置/外部 PostgreSQL）与 `./data` 相对路径绑定挂载、管理员创建/登录、管理页面、升级/等待/健康检查、备份/恢复（dry-run、apply、安全备份）、整目录打包迁移、已有数据目录保护；不覆盖真实上游/支付/外部 SMTP。
 - 迁移/升级前请阅读 [升级与回滚](docs/config/upgrade.md)；任何生产变更先备份并保留回滚路径。

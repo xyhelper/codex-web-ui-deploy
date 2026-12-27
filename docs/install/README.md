@@ -107,7 +107,7 @@ docker compose ps
 docker compose logs --tail=50 app
 ```
 
-首次启动会自动执行数据库迁移（当前镜像 v70 对应迁移 70；v67 新增远程上游账号，v68 将远程上游权限改为用户级并迁移旧按 Key 权限，v69 新增用户级「远程上游不使用套餐/订阅」，v70 新增 Share 对接表/列；无新增环境变量），并创建 `./data/postgres` 与 `./data/objects`。可检查：
+首次启动会自动执行数据库迁移（当前镜像 **v71** 对应迁移 **71**；v67 新增远程上游账号，v68 将远程上游权限改为用户级并迁移旧按 Key 权限，v69 新增用户级「远程上游不使用套餐/订阅」，v70 新增 Share 对接表/列，v71 新增更新检查设置；无新增应用环境变量，仅可选 bootstrap `UPDATE_CHECK_SOURCE`），并创建 `./data/postgres` 与 `./data/objects`。可检查：
 
 ```bash
 ls -ld data data/postgres data/objects
@@ -230,11 +230,13 @@ HSTS_MAX_AGE=31536000
 4. `/admin/accounts` 至少一个可用账号（本机 Codex 或已验证的远程上游账号）；
 5. `/admin/users` 创建用户/额度（或开启注册前先配好 SMTP）；
 6. 备份 `.env`（尤其 `CREDENTIALS_ENCRYPTION_KEY`）与 `data/`（DB 与 `data/objects`），或停止服务后整目录打包；
-7. 验证：登录 → 聊天 → 用量/额度 → 上传附件 → 管理员告警/日志。
+7. 验证：登录 → 聊天 → 用量/额度 → 上传附件 → 管理员告警/日志；可选打开 `/admin/about`「版本与更新」确认版本/迁移版本 71 与检查状态。
 
 **链式远程上游（可选，v67 起；v68 用户级权限；v69 套餐计费选项）**：如需把另一套 Codex Web UI 实例作为远程上游账号（A→B→C…，最多 8 跳 Codex Web UI 远程转发；不要配置循环）：先将下游升级到 **v69+** → 各下游管理员在 **`/admin/users`** 为专用 peer 用户开启「允许作为远程上游」（该用户已有和未来新建的全部 API Key 继承；`/admin/api-keys` 只读展示；轮换 Key 无需重开；不要与管理员/普通用户共用）；如需 peer 请求只扣余额、不消耗套餐/订阅，同时开启 **「远程上游不使用套餐/订阅」**（仅 peer 请求生效；钱包余额不足会 402；请准备并监控钱包余额）→ 自下而上在 B 添加/验证 C、在 A 添加/验证 B → A 发起真实聊天确认（开启该选项的跳应看到钱包扣费且套餐用量不变）。无新增环境变量，迁移 69 自动执行；v67→v68 升级会把旧按 Key 权限合并到所属用户，升级后请在 `/admin/users` 复核；v68→v69 仅新增默认关闭的计费选项。A 的 `/admin/gateway` 只服务本机 Codex 账号，纯远程/链式可保持未配置，链末端必须连接 XYHELPER 接入点。循环/超限会在 8 跳内被拒绝或在末端终止，不要依赖环；详见[上游接入点指南 §4](../config/upstream.md#4-远程-codex-web-ui-上游账号链式v67)。
 
 **Share 对接（可选，v70）**：如需让 chatgpt-share-server 用户用 Share 使用码登录并同步套餐：`/admin/plans` 准备默认/PLUS 套餐 → 按需 `/admin/email` 配置 SMTP → `/admin/share` 填写 Share 地址/APIAUTH、首次绑定邮箱验证模式、套餐映射与同步间隔 → 测试连接 → 保存并启用「Share 对接」与「允许 Share 使用码登录」→ 用测试 Share 使用码验证首次绑定（邮箱+密码+按需验证码）/双登录/套餐到期=Share 到期。无新增环境变量，迁移 70 自动执行；默认关闭；APIAUTH 加密只写、Share 使用码不保存不写日志；计划内关停用 **结束 Share 对接**（可离线；保留本地账号/套餐/到期/用量并可重新接入），优先于回滚 v69；详见[Share 对接指南](../config/share.md)。
+
+**版本与更新（默认开启，v71）**：安装完成后可通过顶栏版本链接或 `/admin/about`「版本与更新」查看当前镜像版本/提交/构建时间/数据库迁移版本（71）；默认每 6 小时检查公开 GHCR `latest`（只读标签元数据、不下载镜像、不自动升级），有新版本时在管理后台显示横幅/导航提示，可「忽略此版本」或关闭自动检查（手动检查仍可用）。离线/内网可关闭自动检查，不影响使用；测试/自建公开镜像源才需在 `.env` 设 `UPDATE_CHECK_SOURCE`（默认 `https://ghcr.io/xyhelper/codex-web-ui`；格式 `http(s)://host[:port]/<owner>/<repo>`；非 loopback 必须 HTTPS；不可含凭据；不支持需认证的私有 registry；非法值启动失败）。升级仍用 `./deploy.sh --backup`；详见[升级与回滚 §3](../config/upgrade.md#3-版本与更新检查v71)与[管理后台配置指南](../config/admin.md#版本与更新adminabout)。
 
 ## 7. 常用管理命令
 

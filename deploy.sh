@@ -41,6 +41,7 @@ usage() {
   DEPLOY_WAIT_SECONDS  同 --wait-seconds
   APP_BIND_IP/APP_PORT/CODEX_WEB_UI_TAG/PROD_DATABASE_URL 等
                        命令行环境变量优先于 .env（与 docker compose 行为一致）
+  UPDATE_CHECK_SOURCE  可选：版本更新检查源（默认官方公开 GHCR；仅测试/自建公开镜像源覆盖；见 docs/config/upgrade.md）
 
 说明：
   * 全新安装：缺少 .env 时会从 .env.example 生成并写入随机 POSTGRES_PASSWORD、

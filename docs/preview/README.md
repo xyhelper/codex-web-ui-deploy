@@ -166,6 +166,22 @@ v70 新增 `/admin/share`「Share 对接」：接入 chatgpt-share-server 用户
 
 > 首次绑定、套餐映射/同步、本地购买转换、结束对接/离线运行/重新接入与回滚 v69 的完整说明见 [Share 对接指南](../config/share.md)；UI 标签/测试点与应用侧 API 见应用仓库 `docs/SHARE_INTEGRATION.md`。
 
+### 版本与更新（v71）
+
+v71 新增「版本与更新」：任意管理页顶栏显示当前版本链接（`vYYYYMMDD-xxxxxxx` 或 `dev`），左侧导航新增「版本」→ **`/admin/about`「版本与更新」**。页面查看当前程序版本（镜像 tag）、Git 提交、构建时间、数据库迁移版本（已应用/预期，当前 71）与更新状态（已是最新 / 有可用更新 / 无法比较 / 尚未检查 / 检查失败 / 已忽略此版本）；可 **立即检查**、**忽略此版本** / **取消忽略**，并可配置「启用自动检查」与「检查间隔（小时）」（默认开启、6 小时；在页面下方设置区）。检查只匿名读取公开 GHCR `latest` 的标签元数据，**不下载镜像、不自动升级/重启、不发送站点/用户数据**；升级仍由管理员执行 `./deploy.sh --backup`。
+
+> 截图来自测试环境（**英文界面**；版本 tag、构建时间、更新源为测试数据，仅测试用户/数据；不含密钥/使用码）。中文界面标签对应：`Version & updates`=「版本与更新」、`Current version`=「当前版本」、`Update status`=「更新状态」、`Update available`=「有可用更新」、`Check now`=「立即检查」、`Ignore this version`=「忽略此版本」、`View update`=「查看更新」、`New version … available (current …)`=「发现新版本 …（当前 …）」、`Enable automatic checks`=「启用自动检查」、`Check interval (hours)`=「检查间隔（小时）」。
+
+**`/admin/about`「Version & updates / 版本与更新」：当前版本（Version / Git revision / Build time / Database migrations Applied 71 / expected 71）、更新状态（Update available / 最新版本、发布时间、最近检查、检查源）、立即检查/忽略此版本与升级提示（检查设置位于页面下方）**
+
+![版本与更新](../images/admin-about.png)
+
+**管理后台更新横幅（Users 页面示例）：发现新版本 `<最新版本>`（当前 `<当前版本>`）+「查看更新」/「忽略此版本」；导航「版本」显示提示点；只提示不自动升级**
+
+![发现新版本横幅](../images/admin-version-banner.png)
+
+> 升级/回滚、离线与私有镜像源、`UPDATE_CHECK_SOURCE` 与不自动升级边界见 [升级与回滚 §3](../config/upgrade.md#3-版本与更新检查v71)；管理页说明见 [管理后台配置指南](../config/admin.md#版本与更新adminabout)。
+
 ## 其他页面
 
 - 套餐与订单 `/admin/plans`、支付设置 `/admin/payments`、充值卡 `/admin/cards`

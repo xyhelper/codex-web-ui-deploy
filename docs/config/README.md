@@ -23,6 +23,7 @@
 | `APP_BIND_IP` | `127.0.0.1` | app 监听地址。默认仅本机，配合反代；仅临时/内网测试可设 `0.0.0.0` |
 | `APP_PORT` | `8002` | app 宿主机端口 |
 | `CODEX_WEB_UI_TAG` | `latest` | 镜像 tag；可固定为 GHCR 版本 tag（如 `v20261226-c93880a`）用于受控升级/回滚 |
+| `UPDATE_CHECK_SOURCE` | 空（默认官方 `https://ghcr.io/xyhelper/codex-web-ui`） | 可选 bootstrap：版本与更新检查的公开镜像源，仅用于测试/自建公开镜像源；格式 `http(s)://host[:port]/<owner>/<repo>`，除 loopback 外必须 HTTPS，不可含凭据/查询参数/片段；不支持需认证的私有 registry；非法值启动失败；后台不可编辑（详见[升级与回滚](./upgrade.md)与 `.env.example`） |
 | `SESSION_TTL` | `168h` | 普通用户/管理员登录会话有效期（Go duration） |
 | `AUTO_MIGRATE` | `true` | 启动时自动执行数据库迁移；保持 `true` |
 | `HSTS_MAX_AGE` | `0` | HSTS 秒数；HTTPS 稳定后可设 `31536000` 并重启；启用后 CSP 加入 `upgrade-insecure-requests` |

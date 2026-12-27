@@ -62,6 +62,8 @@ services:
       AUTO_MIGRATE: ${AUTO_MIGRATE:-true}
       HSTS_MAX_AGE: ${HSTS_MAX_AGE:-0}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
+      # 可选 bootstrap：版本更新检查源（默认官方公开 GHCR；仅测试/自建公开镜像源需要覆盖）。
+      UPDATE_CHECK_SOURCE: ${UPDATE_CHECK_SOURCE:-}
       OBJECT_STORAGE_DIR: ${OBJECT_STORAGE_DIR:-/app/data/objects}
     ports:
       - "${APP_BIND_IP:-127.0.0.1}:${APP_PORT:-8002}:8002"
