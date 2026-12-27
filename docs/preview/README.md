@@ -34,6 +34,8 @@
 
 批量导入 `auth.json`/accessToken/`xyhelpertoken`、OAuth 授权链接、用量/重置卡、健康与重新授权。
 
+> 2026-12-28 布局修复：账号表格在 1024–1440 宽度下完整显示操作列；窄屏使用账号卡片。
+
 ![Codex 账号](../images/admin-accounts.png)
 
 ### 上游网关
