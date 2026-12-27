@@ -1,6 +1,6 @@
 # 界面预览
 
-截图来自**全新公开部署 smoke 测试环境**（本仓库 Compose + GHCR 镜像，仅测试管理员与最小数据；无真实账号、令牌或生产数据），以及应用测试环境的对话截图；实际界面以当前版本为准。
+截图来自**全新公开部署 smoke 测试环境**（本仓库 Compose + GHCR 镜像，仅测试管理员与最小数据；无真实账号、令牌或生产数据），以及应用测试环境（含 v76 使用记录 E2E 测试截图，版本 tag `v20261227-e2etest`）的对话/管理页截图；实际界面以当前版本为准。
 
 ## 登录
 
@@ -234,16 +234,44 @@ v74 新增管理页导航「站点信息」→ **`/admin/site`**：管理员可�
 
 ### 官方新版 Codex 图片生成（v75）
 
-v75 新增官方新版 Codex 客户端图片链路（本地 `image_gen.imagegen` + Images API），**无新增管理页面、无新增界面截图**（本页图片数量不变，`docs/images/` 仍为 40 张）；既有管理页仅有小幅增量，外观与现有页面一致：
+v75 新增官方新版 Codex 客户端图片链路（本地 `image_gen.imagegen` + Images API），**无新增管理页面、无新增界面截图**（v75 当时 `docs/images/` 保持 40 张；v76 使用记录新增 5 张，现共 **45 张**，见下节）；既有管理页仅有小幅增量，外观与现有页面一致：
 
 - **`/admin/images`（图片生成）**：策略列表自动出现隐藏图片模型 **`gpt-image-2`**（`/v1/models` 不展示、聊天不可选）；策略仍按 **用户 > 模型 > 全局 > 系统默认** 配置，页面布局与既有图片生成策略一致。
 - **`/admin/accounts`（Codex 账号 → 远程账号弹窗）**：新增 **「支持 Images API（/v1/images）」** 开关（英文 `Support Images API (/v1/images)`；新建默认关闭、编辑回填），说明：仅对已实现 Images API 且通过应用的远程上游信任校验的远程对端启用（如经允许的远程上游对端）；启用后所有图片只走已标记远程账号、不再走本地 Codex；取消全部标记恢复本地；验证接入点仍只测试 Responses；修改开关不重置验证。开启后远程账号列表显示 **「支持图片接口」** 徽标（英文 `Images API enabled`；悬停说明该账号承接图片请求、需有效的远程上游信任校验；未标记远程账号不参与图片调度）。**不提供单独的图片上游配置页/新环境变量**；图片上游选择由远程账号标记决定（有任一标记 → 只走已标记远程账号、无可用 503 `当前没有可用的远程图片上游` 不回退本地；信任校验未通过 502 `图片上游响应校验失败`；无标记 → 本地 Codex + CHATPROXY，无本地账号/CHATPROXY 时 503 `当前没有可用的本地 Codex 图片上游`）。
 - 官方客户端需在 Codex provider 配置本部署 `base_url`、用户 API Key、`x-openai-actor-authorization` 头与 `image_generation` 功能；图片由官方客户端本地保存，应用不保存图片/不在聊天历史展示（无新增图片库/历史界面）；请求校验/计费/错误/远程开关/部署与回滚顺序见 [README 官方新版 Codex 图片生成](../../README.md#官方新版-codex-图片生成v75)、[远程账号图片开关](../../README.md#远程账号图片开关v75) 与[故障排查 §3.18](../config/troubleshooting.md#318-官方新版-codex-图片生成images-apiv75)。真实官方客户端/账号及受支持的远程上游对端联调以发布记录为准，不声称已完成真实官方 smoke。
 
+### 使用记录（v76）
+
+v76 新增独立管理页 **`/admin/usage`「使用记录 / Usage records」**（导航「使用记录」，保留 `/admin/request-logs` 请求日志；管理页 **21**、模板 14 不变）：顶部时间范围（1h/24h/7d/30d/自定义，默认最近 7 天）与筛选/刷新/导出；3 个 Tab——**使用记录**（统计卡：使用请求/总 Token/总费用/总扣费/图片数/平均耗时与请求日志覆盖率；趋势图可切换请求数/Token/费用/图片、模型 Top、请求类型分布；明细表含时间、类型、用户、API Key、模型、账号、Tokens、费用/扣费、图片数、状态/耗时、请求 ID、详情；排序/分页；CSV 导出）、**错误请求**（独立统计错误请求/4xx/5xx/其他及平均耗时、筛选、错误表、详情、CSV）、**用户排行**（请求数/Tokens/费用/图片切换、点击用户回填用户筛选并切回使用记录）；**详情抽屉**（请求信息/调用方/模型与账号/用量计费/错误；无请求日志的用量记录显示「请求详情不可用（请求日志已过期或无请求日志）；仍显示用量与计费信息。」，API Key/IP/HTTP 等为空，Tokens/费用/图片数保留；字段缺失 `—`、0 保留 0）；**提示词审计**：仅 chat/responses 详情显示「查看提示词审计」，打开 `/admin/content-audit` 带入同用户+模型 ±120 秒时间窗筛选并显示「已按使用记录带入用户、模型与时间窗筛选，可继续调整或清除。」+「清除带入筛选」（非精确请求 ID，可能包含同窗口其他事件/无事件）。只读、无新增 env/表/权限；不采集/展示请求正文、提示词、响应、图片、Header、API Key 明文；用量记录不自动清理，请求日志默认保留 30 天（错误请求与请求元数据受其限制）。详见 [管理后台配置指南 §使用记录](../config/admin.md#使用记录adminusage) 与 [故障排查 §3.19](../config/troubleshooting.md#319-使用记录adminusagev76)。
+
+**`/admin/usage`「Usage records / 使用记录」→「Usage / 使用记录」Tab：顶部筛选（Last 7 days、测试用户 `e2e-usage-main-e2e`、模型 `gpt-6.2-astra`、其余 All）、`View request logs`/`Refresh`；统计卡：Usage requests 3、Total tokens 900（Input 660 · Cached 0 · Output 240）、Total cost $0.09、Total charged $0.09、Images 0、Average duration —（0 samples with request logs，请求日志覆盖 0%（0/3），即当前筛选为无请求日志的用量记录）；`Usage trend` 用量趋势（Requests 选中，12-27 柱值 3）；模型 Top/请求类型分布图与明细表位于下方（截图未含）**
+
+![使用记录列表](../images/usage-records.png)
+
+**使用记录详情（无请求日志的用量记录，`usage-detail.png`）：`Usage record details` 弹窗顶部显示 `Request details unavailable (request log expired or missing); usage and billing are still shown.`（中文「请求详情不可用（请求日志已过期或无请求日志）；仍显示用量与计费信息。」）；`Request` 区 Request ID 为 `e2e-usage-a-E2E_USAGE_AF9AB399E9`、`Kind = title`、`Request type = Title (title)`，其余请求元数据为 `—`/`0 B`；`Caller` 保留用户 `e2e-usage-main-e2e…`/User ID 3，API Key 等为 `—`；`Model & account` 保留模型 `gpt-6.2-astra`、账号 `E2E Fake Codex Account`（`codex`）；`Usage & billing` 位于下方（截图未含）；标题类型不显示提示词审计入口；背景可见 `Top models` 与明细表（Compaction/Title suggestion/Title 行、`Export CSV`、`Rows per page 20`）**
+
+![使用记录详情](../images/usage-detail.png)
+
+**「Errors / 错误请求」Tab：独立统计卡（Error requests 3、4xx client errors 1、5xx server errors 1、Other errors 1、Average duration 424 ms）、筛选（时间/用户/模型/状态码分组/状态码/入口/流式/关键词）、错误表（Responses 500、Image 400、Chat HTTP 200 但带 `e2e_stream_error`/错误信息的流式错误；含请求 ID/耗时/详情）；错误请求不限于 HTTP ≥400——HTTP 200 但带错误码/错误信息也会计入；`Rows per page 20`、`Export CSV`；测试数据中的公式防护载荷按文本展示；受请求日志保留期限制、与使用记录分开统计**
+
+![错误请求](../images/usage-errors.png)
+
+**「User ranking / 用户排行」Tab：自定义时间窗（12/27/2026 04:52 PM–05:12 PM）、指标 `Images` 选中（Requests/Tokens/Cost/Images 可切换）、排行表（Rank/User/Requests/Tokens/Cost/Charged/Images；`e2e-usage-rank2…` 2 请求/200 Token/5 图，`e2e-usage-rank1…` 3 请求/900 Token/0 图）；提示 `Ordered descending by the selected metric; click a user to fill the user filter and return to Usage.`（点击用户回填用户筛选并切回使用记录）；测试数据**
+
+![用户排行](../images/usage-ranking.png)
+
+**提示词审计带入（`usage-prompt-audit.png`）：`Content audit` 页顶部显示 `Filters imported from usage records (user, model and time window); adjust or clear them as needed.`（中文「已按使用记录带入用户、模型与时间窗筛选，可继续调整或清除。」）与 `Clear imported filters`；`Custom range` 为 12/27/2026 08:00 PM–08:04 PM（4 分钟窗口 = 请求时间 ±120 秒）、User 3、Model `gpt-6.3-astra`、Events Tab 与筛选自动带入；`Audit events` 事件行在下方（截图未含）；该关联按同用户+同模型+时间窗匹配，**不是精确请求 ID**，可能包含窗口内其他事件，审计关闭/无事件时为空态**
+
+![提示词审计带入筛选](../images/usage-prompt-audit.png)
+
+> 英文标签对应：`Usage records`=「使用记录」、`Usage`/`Errors`/`User ranking`=「使用记录/错误请求/用户排行」Tab、`View request logs`=「查看请求日志」、`Refresh`=「刷新」、`Rows per page`=「每页条数」、`Export CSV`=「导出 CSV」、`Usage trend`/`Top models`=「用量趋势/模型 Top」、`Usage record details`=「使用记录详情」、`Request details unavailable (request log expired or missing); usage and billing are still shown.`=请求详情不可用提示、`Filters imported from usage records (user, model and time window); adjust or clear them as needed.`=内容审计带入筛选提示、`Clear imported filters`=「清除带入筛选」。
+>
+> 截图来自测试环境（`v20261227-e2etest`，**英文界面**；E2E 测试数据：`e2e-usage-*` 用户/测试 Key（已掩码）/`E2E Fake Codex Account`，不含真实账号、令牌或生产数据），共 5 张（`docs/images/` 40→45）；部分区块（列表下方图表/明细、详情 `Usage & billing`、审计事件行）位于截图折叠下方。实际字段、Tabs、排序/分页与导出以当前版本为准；真实生产 smoke/发布验证以 lead 发布记录为准（本文不声称已完成真实生产 smoke），E2E spec 38（使用记录）5/5（legacy + strict）、完整回归计数由发布记录补充。v76 无新的邮件模板/管理页权限；`/admin/request-logs` 页面保持原样（见下方「其他页面」）。
+
 ## 其他页面
 
 - 套餐与订单 `/admin/plans`、支付设置 `/admin/payments`、充值卡 `/admin/cards`
-- 图片生成 `/admin/images`、内容审计 `/admin/content-audit`、告警中心 `/admin/alerts`、请求日志 `/admin/request-logs`
+- 图片生成 `/admin/images`、内容审计 `/admin/content-audit`、告警中心 `/admin/alerts`、请求日志 `/admin/request-logs`、使用记录 `/admin/usage`
 - 对象存储 `/admin/storage`、工具与技能 `/admin/tools`、API Key `/admin/api-keys`
 
 页面功能与默认值见 [管理后台配置指南](../config/admin.md)；首次配置顺序见 [README](../../README.md#首次配置管理后台)。

@@ -107,7 +107,7 @@ docker compose ps
 docker compose logs --tail=50 app
 ```
 
-首次启动会自动执行数据库迁移（当前镜像 **v75** 对应迁移 **75**；v67 新增远程上游账号，v68 将远程上游权限改为用户级并迁移旧按 Key 权限，v69 新增用户级「远程上游不使用套餐/订阅」，v70 新增 Share 对接表/列，v71 新增更新检查设置，v72 新增远程账号文件接口开关，v73 新增 Cloudflare Email Service 发信设置，v74 新增站点信息/品牌设置，v75 新增隐藏图片模型 `gpt-image-2` 与远程账号「支持 Images API」标记；无新增应用环境变量，仅可选 bootstrap `UPDATE_CHECK_SOURCE` 与 `CLOUDFLARE_EMAIL_API_BASE`），并创建 `./data/postgres` 与 `./data/objects`。可检查：
+首次启动会自动执行数据库迁移（当前镜像 **v76** 对应迁移 **76**；v67 新增远程上游账号，v68 将远程上游权限改为用户级并迁移旧按 Key 权限，v69 新增用户级「远程上游不使用套餐/订阅」，v70 新增 Share 对接表/列，v71 新增更新检查设置，v72 新增远程账号文件接口开关，v73 新增 Cloudflare Email Service 发信设置，v74 新增站点信息/品牌设置，v75 新增隐藏图片模型 `gpt-image-2` 与远程账号「支持 Images API」标记；v76 仅新增使用记录查询索引（无新表/字段/数据回填）；无新增应用环境变量，仅可选 bootstrap `UPDATE_CHECK_SOURCE` 与 `CLOUDFLARE_EMAIL_API_BASE`），并创建 `./data/postgres` 与 `./data/objects`。可检查：
 
 ```bash
 ls -ld data data/postgres data/objects
@@ -230,7 +230,7 @@ HSTS_MAX_AGE=31536000
 4. `/admin/accounts` 至少一个可用账号（本机 Codex 或已验证的远程上游账号）；
 5. `/admin/users` 创建用户/额度（或开启注册前先在 `/admin/email` 配好发信服务：默认 SMTP，v73 可选 Cloudflare Email Service）；
 6. 备份 `.env`（尤其 `CREDENTIALS_ENCRYPTION_KEY`）与 `data/`（DB 与 `data/objects`），或停止服务后整目录打包；
-7. 验证：登录 → 聊天 → 用量/额度 → 上传附件 → 管理员告警/日志；可选打开 `/admin/about`「版本与更新」确认版本/迁移版本 75 与检查状态；如使用官方新版 Codex 图片生成，核对 `/admin/images` 隐藏 `gpt-image-2`、`/admin/accounts` 远程图片开关/徽标与本地或已标记远程图片路径（真实官方客户端联调以发布记录为准）；链式远程上游可在 `/admin/accounts` 核对远程账号「支持文件接口（/v1/files）」开关/「不支持文件接口」徽标与文件/附件行为；邮件可在 `/admin/email` 核对发信服务提供商/配置与测试连接/发送测试邮件；站点品牌可在 `/admin/site` 核对/自定义并在登录页/聊天侧栏/管理后台/公开分享查看。
+7. 验证：登录 → 聊天 → 用量/额度 → 上传附件 → 管理员告警/日志；可选打开 `/admin/about`「版本与更新」确认版本/迁移版本 76 与检查状态；如使用使用记录，打开 `/admin/usage` 核对使用记录/错误请求/用户排行、统计图、详情、CSV 导出与 chat/responses 提示词审计跳转（`/admin/request-logs` 保留不变；无新增 env/表/权限；迁移 76 仅索引）；如使用官方新版 Codex 图片生成，核对 `/admin/images` 隐藏 `gpt-image-2`、`/admin/accounts` 远程图片开关/徽标与本地或已标记远程图片路径（真实官方客户端联调以发布记录为准）；链式远程上游可在 `/admin/accounts` 核对远程账号「支持文件接口（/v1/files）」开关/「不支持文件接口」徽标与文件/附件行为；邮件可在 `/admin/email` 核对发信服务提供商/配置与测试连接/发送测试邮件；站点品牌可在 `/admin/site` 核对/自定义并在登录页/聊天侧栏/管理后台/公开分享查看。
 
 **链式远程上游（可选，v67 起；v68 用户级权限；v69 套餐计费选项；v72 文件接口开关）**：如需把另一套 Codex Web UI 实例作为远程上游账号（A→B→C…，最多 8 跳 Codex Web UI 远程转发；不要配置循环）：先将下游升级到 **v69+** → 各下游管理员在 **`/admin/users`** 为专用 peer 用户开启「允许作为远程上游」（该用户已有和未来新建的全部 API Key 继承；`/admin/api-keys` 只读展示；轮换 Key 无需重开；不要与管理员/普通用户共用）；如需 peer 请求只扣余额、不消耗套餐/订阅，同时开启 **「远程上游不使用套餐/订阅」**（仅 peer 请求生效；钱包余额不足会 402；请准备并监控钱包余额）→ 自下而上在 B 添加/验证 C、在 A 添加/验证 B → A 发起真实聊天确认（开启该选项的跳应看到钱包扣费且套餐用量不变）。无新增环境变量，迁移 69 自动执行；v67→v68 升级会把旧按 Key 权限合并到所属用户，升级后请在 `/admin/users` 复核；v68→v69 仅新增默认关闭的计费选项；**v72（A 需 v72+）** 可在 `/admin/accounts` 按对端/端到端文件支持情况设置远程账号 **「支持文件接口（/v1/files）」** 开关（默认开启；关闭后该账号不参与文件/附件/pin，普通聊天/图片/联网/工具/MCP 不受影响；本机 Codex 始终支持；修改开关不重置验证；链式每跳独立；其他能力无开关、默认按上游支持处理；迁移 72 自动执行，B/C 无需为该开关升级）。A 的 `/admin/gateway` 只服务本机 Codex 账号，纯远程/链式可保持未配置，链末端必须连接 XYHELPER 接入点。循环/超限会在 8 跳内被拒绝或在末端终止，不要依赖环；详见[上游接入点指南 §4](../config/upstream.md#4-远程-codex-web-ui-上游账号链式v67)与[§4.5 文件接口开关](../config/upstream.md#45-文件接口开关v72)。
 
@@ -242,7 +242,9 @@ HSTS_MAX_AGE=31536000
 
 **官方新版 Codex 图片生成（可选，v75）**：官方新版 Codex 客户端（本地 `image_gen.imagegen` 工具 + Images API）可经本应用生成/编辑图片，接口为 `/v1/images/generations|edits`（根别名 `/images/...`）；客户端需配置本部署 `base_url`、用户 API Key 与 actor 头（`x-openai-actor-authorization`）并启用 `image_generation` 功能。图片上游默认本地 Codex 账号 + `/admin/gateway` CHATPROXY；也可在 `/admin/accounts` 远程账号弹窗开启「支持 Images API（/v1/images）」（默认关；有任一标记时只走已标记远程账号、不可用 503 `当前没有可用的远程图片上游` 不回退本地、信任校验未通过 502 `图片上游响应校验失败`、取消全部标记恢复本地；对端须实现 Images API 并通过应用的远程上游信任校验；**先部署/升级受支持的远程上游对端 → 再部署本应用 v75 → 最后标记账号**；回滚远程上游对端前先取消全部远程标记或回滚应用）。`/admin/images` 自动列出隐藏 `gpt-image-2` 策略（`/v1/models` 不展示、聊天不可选；本地无账号/CHATPROXY 时 503 `当前没有可用的本地 Codex 图片上游`）；按张计费（沿用 `/admin/settings` 图片价格，默认 `$0.05`/张）、不保存图片/不展示历史、不自动重试/不换号/300 秒超时、仅 JSON（≤64 MiB）；无需新增环境变量/管理页；真实官方客户端/账号及受支持的远程上游对端联调以发布记录为准；详见[故障排查 §3.18](../config/troubleshooting.md#318-官方新版-codex-图片生成images-apiv75)。
 
-**版本与更新（默认开启，v71）**：安装完成后可通过顶栏版本链接或 `/admin/about`「版本与更新」查看当前镜像版本/提交/构建时间/数据库迁移版本（75）；默认每 6 小时检查公开 GHCR `latest`（只读标签元数据、不下载镜像、不自动升级），有新版本时在管理后台显示横幅/导航提示，可「忽略此版本」或关闭自动检查（手动检查仍可用）。离线/内网可关闭自动检查，不影响使用；测试/自建公开镜像源才需在 `.env` 设 `UPDATE_CHECK_SOURCE`（默认 `https://ghcr.io/xyhelper/codex-web-ui`；格式 `http(s)://host[:port]/<owner>/<repo>`；非 loopback 必须 HTTPS；不可含凭据；不支持需认证的私有 registry；非法值启动失败）。升级仍用 `./deploy.sh --backup`；详见[升级与回滚 §3](../config/upgrade.md#3-版本与更新检查v71)与[管理后台配置指南](../config/admin.md#版本与更新adminabout)。
+**使用记录与错误排查（可选，v76）**：`/admin/usage` 独立只读页（导航「使用记录」，保留 `/admin/request-logs`；管理页 21）：使用记录/错误请求/用户排行 3 Tab，支持统计卡/趋势与分布图、筛选/排序/分页、详情、CSV 导出（当前筛选、上限 50,000 行、UTF-8 BOM+CRLF、公式注入防护、不含正文/Key/Header）与 chat/responses 提示词审计跳转（同用户+模型±120 秒时间窗，非精确请求 ID）；以用量/计费记录为主、按请求 ID 关联请求日志；无请求日志的用量记录仍显示 Token/费用/图片数但请求元数据不可用；错误请求来自请求日志错误条件、受保留期限制（默认 30 天，`/admin/request-logs` 可调/关闭）；用量记录不自动清理；无新增环境变量/表/权限；迁移 76 仅查询索引；回滚 v75 后页面/接口消失、数据不变、索引可保留或 down 删除；预览截图 5 张已加入（测试环境 E2E）；E2E spec 38 5/5（legacy + strict）；完整回归/真实生产验证以发布记录为准；详见[故障排查 §3.19](../config/troubleshooting.md#319-使用记录adminusagev76)。
+
+**版本与更新（默认开启，v71）**：安装完成后可通过顶栏版本链接或 `/admin/about`「版本与更新」查看当前镜像版本/提交/构建时间/数据库迁移版本（76）；默认每 6 小时检查公开 GHCR `latest`（只读标签元数据、不下载镜像、不自动升级），有新版本时在管理后台显示横幅/导航提示，可「忽略此版本」或关闭自动检查（手动检查仍可用）。离线/内网可关闭自动检查，不影响使用；测试/自建公开镜像源才需在 `.env` 设 `UPDATE_CHECK_SOURCE`（默认 `https://ghcr.io/xyhelper/codex-web-ui`；格式 `http(s)://host[:port]/<owner>/<repo>`；非 loopback 必须 HTTPS；不可含凭据；不支持需认证的私有 registry；非法值启动失败）。升级仍用 `./deploy.sh --backup`；详见[升级与回滚 §3](../config/upgrade.md#3-版本与更新检查v71)与[管理后台配置指南](../config/admin.md#版本与更新adminabout)。
 
 ## 7. 常用管理命令
 
