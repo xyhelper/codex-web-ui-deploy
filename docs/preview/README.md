@@ -70,6 +70,8 @@ v67 起 `/admin/accounts` 支持「添加远程上游」：把另一套 Codex We
 
 ![权限错误示例](../images/admin-remote-account-permission-error.png)
 
+> 列表布局（v69 UI）：远程上游列的两个开关按固定网格右对齐、徽标纵向排列；角色/状态/可用模型标签不换行；窄屏（< 1536px）隐藏“最近登录”列；额度摘要余额/预占分行显示。
+
 **B 侧：用户管理 `/admin/users` 的远程上游开关与徽标——「允许作为远程上游」开启、「不使用套餐」关闭（开启后该用户全部 API Key 继承；关闭后全部失效）**
 
 ![用户级远程上游权限-开启](../images/admin-users-remote-peer.png)
