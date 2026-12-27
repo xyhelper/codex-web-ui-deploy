@@ -124,7 +124,7 @@ v67 起 `/admin/accounts` 支持「添加远程上游」：把另一套 Codex We
 
 ### Share 对接（v70）
 
-v70 新增 `/admin/share`「Share 对接」：接入 chatgpt-share-server 用户——用 **Share 使用码** 登录，首次登录强制绑定本地邮箱+密码（可按需邮箱验证码），绑定后可用邮箱+密码或 Share 使用码登录；管理员把 Share 套餐映射为本地套餐（到期=Share 到期），支持定时/手动同步、用户级套餐覆盖、未绑定导出、**离线结束对接/独立运行/重新接入**。`APIAUTH` 加密只写、不回显；Share 使用码不保存/不写日志（仅掩码展示）。以下截图来自测试环境（Share 地址、使用码、邮箱均为测试数据；密钥已掩码）。
+v70 新增 `/admin/share`「Share 对接」：接入 chatgpt-share-server 用户——用 **Share 使用码** 登录，首次登录强制绑定本地邮箱+密码（可按需邮箱验证码），绑定后可用邮箱+密码或 Share 使用码登录；**已有本地账号**可在 `/account/share`（用户菜单「绑定 Share 使用码」）把使用码绑定到现有账号（首次绑定邮箱冲突仍拒绝、不合并账号；无本地套餐立即同步，有本地套餐则本地优先、结束后自动恢复）；管理员把 Share 套餐映射为本地套餐（到期=Share 到期），支持定时/手动同步、用户级套餐覆盖、未绑定导出、**离线结束对接/独立运行/重新接入**。`APIAUTH` 加密只写、不回显；Share 使用码不保存/不写日志（仅掩码展示）。以下截图来自测试环境（Share 地址、使用码、邮箱均为测试数据；密钥已掩码）。
 
 **`/admin/share`「Share 对接」：基础配置（Share 地址、APIAUTH 只写、验证模式、默认/PLUS 映射、同步间隔）、测试连接与对接进度**
 
@@ -145,6 +145,14 @@ v70 新增 `/admin/share`「Share 对接」：接入 chatgpt-share-server 用户
 **首次登录绑定邮箱和密码（含按需邮箱验证码/PLUS 摘要）**
 
 ![首次绑定邮箱和密码](../images/share-bind-first-login.png)
+
+**已有本地账号绑定 Share 使用码（`/account/share`）：未绑定表单与本地套餐优先提示（使用码输入为空）**
+
+![已有本地账号绑定表单](../images/share-binding-form.png)
+
+**已有本地账号绑定成功：成功提示、Share 用户/PLUS/到期/映射套餐/当前管理方式与到期**
+
+![已有本地账号绑定成功](../images/share-binding-linked.png)
 
 **用户管理中的 Share 来源徽标与未验证提示/标记已验证**
 
