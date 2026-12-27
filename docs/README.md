@@ -13,7 +13,7 @@
 - [部署配置](./config/README.md) —— `.env` 环境变量全表（含可选 `UPDATE_CHECK_SOURCE`、`CLOUDFLARE_EMAIL_API_BASE`）、密钥生成/约束、外部 PostgreSQL、镜像 tag、`./data` 数据目录、健康与可观测、安全边界
 - [管理后台配置指南](./config/admin.md) —— 首次配置顺序、20 个管理页逐项说明（含 `/admin/users` 远程上游权限/计费、`/admin/share` Share 对接、`/admin/about` 版本与更新、`/admin/email` 发信服务与 Cloudflare Email Service v73、`/admin/site` 站点信息与品牌 v74、`/admin/images` 隐藏 `gpt-image-2` 与官方新版 Codex Images API v75、`/admin/accounts` 远程账号「支持 Images API」开关/徽标 v75）、默认值、最小上线清单与安全建议
 - [Share 对接指南](./config/share.md) —— chatgpt-share-server 使用码登录、首次强制绑定邮箱+密码、套餐映射/同步、本地购买转换、未绑定导出、**结束对接/独立运行/重新接入/回滚 v69 runbook**、安全与排障
-- [上游接入点指南（XYHELPER 接入点）](./config/upstream.md) —— 获取/配置 XYHELPER 接入点（`/admin/gateway`）、Codex 账号导入与健康、**远程 Codex Web UI 上游账号（v67 起；v68 用户级权限；v69 套餐计费选项；v72 文件接口开关；v75 「支持 Images API」开关/图片选择与信任证明；最多 8 跳）**、常见症状与 FAQ
+- [上游接入点指南（XYHELPER 接入点）](./config/upstream.md) —— 获取/配置 XYHELPER 接入点（`/admin/gateway`）、Codex 账号导入与健康、**远程 Codex Web UI 上游账号（v67 起；v68 用户级权限；v69 套餐计费选项；v72 文件接口开关；v75 「支持 Images API」开关/图片选择与远程上游信任校验；最多 8 跳）**、常见症状与 FAQ
 - [备份与恢复](./config/backup.md) —— 必须备份的内容、脚本与手动命令、恢复演练、S3/R2、密钥与迁移
 - [故障排查](./config/troubleshooting.md) —— 健康/指标/日志语义、常见错误对照、诊断命令与不要做的事
 
