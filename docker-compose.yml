@@ -1,0 +1,112 @@
+# Codex Web UI 公开部署编排（app + PostgreSQL；默认不暴露数据库端口）
+#
+# 数据持久化：使用相对路径绑定挂载到部署目录下的 ./data（不使用 Docker 命名卷）：
+#   ./data/postgres  → PostgreSQL 数据目录
+#   ./data/objects   → 本地对象存储（附件/生成图片；挂载到容器 /app/data/objects）
+# 这样停止服务后可直接打包整个部署目录（含 .env、data/、backups/）迁移到新主机。
+# 首次运行请用 ./deploy.sh（会自动创建 data/ 目录并设置对象目录权限）；直接 docker compose up
+# 不会处理权限，可能导致 app 无法写对象目录。
+#
+# 使用方式：
+#   ./deploy.sh          # 首次安装（自动生成 .env 密钥）/ 升级
+#   docker compose up -d # 已准备好 .env 后直接启动
+#   docker compose logs -f app
+# 访问入口默认 http://127.0.0.1:8002（仅本机），对外请配置 HTTPS 反向代理。
+# 所有产品设置（上游网关、价格、注册/邮件、支付、存储等）都在管理后台配置，
+# 本文件只接收启动引导/基础设施/安全相关的少量环境变量（见 .env.example）。
+name: codex-web-ui
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-codex}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required; run ./deploy.sh or fill .env}
+      POSTGRES_DB: ${POSTGRES_DB:-codex_web_ui}
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      # 相对 compose 文件所在目录；Postgres 官方 entrypoint 会在启动时修正数据目录属主。
+      - ./data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  app:
+    image: ghcr.io/xyhelper/codex-web-ui:${CODEX_WEB_UI_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # APP_ENV=production：关闭错误栈；上游仅支持 XYHELPER 接入点（在 /admin/gateway 配置）。
+      APP_ENV: production
+      HTTP_ADDR: :8002
+      FRONTEND_DIR: /app/web
+      TZ: ${TZ:-Asia/Shanghai}
+      # 使用外部数据库时设置 PROD_DATABASE_URL；否则连接内置 postgres 服务。
+      DATABASE_URL: ${PROD_DATABASE_URL:-postgres://${POSTGRES_USER:-codex}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required; run ./deploy.sh or fill .env}@postgres:5432/${POSTGRES_DB:-codex_web_ui}?sslmode=disable}
+      ADMIN_API_KEY: ${ADMIN_API_KEY:?ADMIN_API_KEY is required; run ./deploy.sh or fill .env}
+      ADMIN_API_KEY_ENABLED: ${ADMIN_API_KEY_ENABLED:-true}
+      CREDENTIALS_ENCRYPTION_KEY: ${CREDENTIALS_ENCRYPTION_KEY:?CREDENTIALS_ENCRYPTION_KEY is required; run ./deploy.sh or fill .env}
+      SESSION_TTL: ${SESSION_TTL:-168h}
+      AUTO_MIGRATE: ${AUTO_MIGRATE:-true}
+      HSTS_MAX_AGE: ${HSTS_MAX_AGE:-0}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+      OBJECT_STORAGE_DIR: ${OBJECT_STORAGE_DIR:-/app/data/objects}
+    ports:
+      - "${APP_BIND_IP:-127.0.0.1}:${APP_PORT:-8002}:8002"
+    extra_hosts:
+      # 让容器可通过 host.docker.internal 访问宿主机上的上游网关/服务。
+      - "host.docker.internal:host-gateway"
+    volumes:
+      # 相对 compose 文件所在目录；直接挂到 app 的对象存储目录（OBJECT_STORAGE_DIR=/app/data/objects），
+      # 由 deploy.sh 创建并 chown 为容器用户 10001:101。app 只写入该目录（根文件系统只读）。
+      - ./data/objects:/app/data/objects
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8002/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # 仅当在 .env 设置 COMPOSE_PROFILES=watchtower 时，由同 scope 的 watchtower 更新。
+    labels:
+      - "com.centurylinklabs.watchtower.scope=codex-web-ui"
+
+  # 可选自动更新（默认不启动）：
+  #   .env 设置 COMPOSE_PROFILES=watchtower 后，./deploy.sh / docker compose up -d 会启用。
+  #   ⚠️ 自动更新不会等待进行中的生成结束，也不做升级前备份；生产推荐手动 ./deploy.sh
+  #   （可加 --backup，会等待 streaming=0）。详见 docs/config/upgrade.md。
+  watchtower:
+    image: containrrr/watchtower
+    profiles: ["watchtower"]
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: --scope codex-web-ui --cleanup --interval 3600
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+    labels:
+      - "com.centurylinklabs.watchtower.scope=codex-web-ui"

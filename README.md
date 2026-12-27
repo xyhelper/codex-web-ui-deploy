@@ -1,0 +1,289 @@
+# Codex Web UI 部署仓库
+
+[Codex Web UI](https://github.com/xyhelper/codex-web-ui-deploy) 的公开部署仓库：使用官方 GHCR 镜像 + PostgreSQL，一条命令即可部署多用户 Codex 网页工作台。支持 Codex 账号池、按量计费与 USD 额度、套餐/订阅/支付、API Key 与桌面 Codex 接入、注册/邮箱认证与通知、MCP/Skills、内容审计、请求日志、告警等能力。
+
+- 镜像：`ghcr.io/xyhelper/codex-web-ui:latest`（公开包；当前版本 v66）
+- 默认入口：`http://127.0.0.1:8002`（仅本机；对外请配 HTTPS 反向代理）
+- 所有产品设置都在**管理后台 UI/数据库**中配置，`.env` 只保留启动引导/基础设施/安全项；**没有** `CHATPROXY`、`IMAGE_GENERATION_*`、`WEB_SEARCH_*`、`SMTP_*`、`REGISTRATION_*` 等产品环境变量。
+
+![登录](docs/images/login.png)
+![对话](docs/images/chat-home.png)
+
+> 更多预览见 [界面预览](docs/preview/README.md)。截图来自全新测试部署（仅含测试管理员/测试数据，不含真实账号与令牌）。
+
+## 使用前必看
+
+### 本部署仓库包含 / 不包含
+
+| 包含 | 不包含（需自行准备并在后台配置） |
+| --- | --- |
+| `app`（Codex Web UI）+ `postgres:17-alpine`、`./data` 持久化、健康检查、安全加固 | **XYHELPER 接入点**（上游）：本部署仅支持 XYHELPER 接入点，需从 xyhelper 官方渠道获取 |
+| 一键安装/升级脚本、`.env` 密钥自动生成、备份/恢复脚本 | **Codex 账号**：`auth.json` / accessToken / OAuth 授权链接，由管理员在 `/admin/accounts` 导入 |
+| 安装、配置、上游、备份、升级、排障文档与界面预览 | 域名、DNS、TLS 证书与反向代理（推荐 Caddy/Nginx） |
+| 管理后台全部功能与默认数据（12 条模型价格等） | SMTP 邮箱、支付渠道、S3/R2 对象存储等第三方凭据 |
+
+### 前置条件
+
+- **Linux x86_64** 服务器（镜像当前为 `linux/amd64`；不支持 ARM64），建议 2C4G 起步、磁盘 ≥10GB。
+- 已安装 **Docker Engine + Docker Compose v2**（`docker compose`）、`git`、`curl`、`openssl`；备份/恢复脚本另需 `python3`（Ubuntu/Debian 默认自带）。
+- 一个 **XYHELPER 接入点**：本部署**仅支持 XYHELPER 接入点**，不支持其他代理、自建反代或第三方中转；请从 xyhelper 官方渠道获取接入点地址，并在管理后台 `/admin/gateway` 配置。详见 [上游接入点指南](docs/config/upstream.md)。
+- 至少一个可用的 **Codex 账号**（或先部署后在后台导入）。
+- 对外服务建议准备**域名 + HTTPS**；`8002` 默认仅监听本机，不要在没有 TLS 的情况下直接暴露到公网。
+
+### 安全密钥须知
+
+- `CREDENTIALS_ENCRYPTION_KEY`（32 字节 base64）用于加密 Codex 账号令牌、SMTP/支付/对象存储密码与邮件队列正文。**导入账号或保存加密设置后不可更换**；丢失/更换后这些数据无法解密，只能重新导入/重新填写。请与数据库/对象备份**分开备份** `.env`（至少 `CREDENTIALS_ENCRYPTION_KEY`）。
+- `ADMIN_API_KEY` 仅用于首次创建管理员/应急恢复；创建管理员并确认可登录后，建议在 `.env` 设 `ADMIN_API_KEY_ENABLED=false` 并 `./deploy.sh` 关闭机器密钥（忘记管理员密码时可临时改回 `true`）。
+- 数据全部在部署目录 `./data/`（`data/postgres/`、`data/objects/`）；不要删除或覆盖 `data/` 目录，也不要在已有数据时重新生成密钥。详见[安全](#安全)与[故障排查](docs/config/troubleshooting.md)。
+
+## 快速部署
+
+### 方式一：一键安装（推荐）
+
+```bash
+curl -sSfL https://raw.githubusercontent.com/xyhelper/codex-web-ui-deploy/main/quick-install.sh | bash
+```
+
+脚本会：检查依赖 → 克隆本仓库到 `./codex-web-ui` → 自动生成 `.env` 随机密钥（权限 600，不打印）→ 拉取镜像并启动 → 等待健康检查 → 打印创建首个管理员命令与下一步。
+
+- 数据持久化在部署目录 `./data/`（`data/postgres/` 与 `data/objects/`，相对路径绑定挂载，**不使用 Docker 命名卷**）；停止服务后可直接打包整个部署目录迁移，见[数据目录与整目录迁移](#数据目录与整目录迁移)。
+- 仅本机验证：`curl http://127.0.0.1:8002/healthz`。
+- 对外提供服务：请配置反向代理 + HTTPS（见[反向代理与 HTTPS](#反向代理与-https) 与 [安装指南](docs/install/README.md)），不要直接把 `8002` 明文暴露公网。
+- 临时内网/测试直连：`curl -sSfL https://raw.githubusercontent.com/xyhelper/codex-web-ui-deploy/main/quick-install.sh | APP_BIND_IP=0.0.0.0 bash`（会写入 `.env`；仍需防火墙/后续 HTTPS）。
+- 可选环境变量：`INSTALL_DIR`（默认 `codex-web-ui`）、`APP_PORT`（默认 `8002`）、`APP_BIND_IP`、`CODEX_WEB_UI_TAG`（默认 `latest`）、`CODEX_WEB_UI_REPO_URL`（镜像/测试用）。
+
+> 如果当前目录下已存在同名部署，一键安装会拒绝覆盖，请进入已有目录用 `./deploy.sh` 升级。
+
+### 方式二：手动安装
+
+```bash
+git clone --depth=1 -b main https://github.com/xyhelper/codex-web-ui-deploy.git codex-web-ui
+cd codex-web-ui
+./deploy.sh
+```
+
+`deploy.sh` 会在缺少 `.env` 时自动生成随机 `POSTGRES_PASSWORD`、`ADMIN_API_KEY`、`CREDENTIALS_ENCRYPTION_KEY`。也可以先 `cp .env.example .env` 手动填写（空值会被 compose 拒绝启动），再执行 `./deploy.sh`。
+
+### 创建第一个管理员
+
+系统不提供默认管理员，也不开放自助注册。先读取机器密钥并用它创建管理员：
+
+```bash
+cd codex-web-ui
+ADMIN_API_KEY=$(grep '^ADMIN_API_KEY=' .env | cut -d= -f2-)
+
+curl -X POST "http://127.0.0.1:8002/api/admin/users" \
+  -H "X-Admin-Key: $ADMIN_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "email": "admin@example.com",
+    "password": "replace-with-a-strong-password",
+    "display_name": "Admin",
+    "role": "admin"
+  }'
+```
+
+把邮箱、密码换成你的真实信息。然后用该邮箱登录 `http://127.0.0.1:8002/login`（或经反代后的 `https://你的域名/login`），进入管理后台 `/admin/users`。
+
+确认管理员登录正常后，可关闭机器密钥：在 `.env` 设 `ADMIN_API_KEY_ENABLED=false`，执行 `./deploy.sh`。
+
+> 首次启动自动执行数据库迁移（当前迁移版本 66），新库会自动写入 12 条 Codex 模型价格；**没有任何用户、Codex 账号、套餐/充值卡**，注册/邮件默认关闭，上游网关默认未配置。
+
+## 首次配置（管理后台）
+
+全新安装后请按顺序完成；所有设置均保存到数据库，无产品环境变量，详见 [管理后台配置指南](docs/config/admin.md)。
+
+1. **登录后台**：`/login` → `/admin/users`。
+2. **上游接入点（XYHELPER 接入点）**：`/admin/gateway` 填写 **XYHELPER 接入点**地址并保存（立即生效）。本部署仅支持 XYHELPER 接入点，不支持其他代理/自建反代/第三方中转。若接入点在宿主机，可用 `http://host.docker.internal:<接入点端口>`（容器可达宿主机）；远程用官方提供的 `https://...` 地址。地址只保留协议/主机/端口，不能带查询参数或片段。保存后发起一次真实聊天确认可用；异常时查看管理端页面提示与日志。详见 [上游接入点指南](docs/config/upstream.md)。
+3. **Codex 账号**：`/admin/accounts` 导入 `auth.json` / accessToken / `xyhelpertoken` 或通过授权链接 OAuth 添加；检查账号健康与重新授权。至少有一个可用账号聊天才能成功。
+4. **模型与价格**：`/admin/models` 已内置 12 条模型价格，可按需修改/新增/隐藏。
+5. **用户与额度**：`/admin/users` 创建用户、分配角色、设置 USD 额度、每用户并发（默认 5）与可用模型；或配置好邮件后开启自助注册（见下）。
+6. **系统设置**：`/admin/settings` 配置图片生成价格/开关、联网搜索、上下文压缩、功能开关、Codex OAuth 端点（保存即生效）以及维护/调度/自动续费（保存后重启生效）。
+7. **注册与邮件（默认关闭）**：先到 `/admin/email` 配置 SMTP → 测试连接/测试发送 → 再在 `/admin/registration` 开启注册（可选邮箱验证、管理员审核、域名白名单、条款/隐私链接、验证码登录）。未启用邮件服务时注册无法启用。模板、事件开关、发送队列都在 `/admin/email`。
+8. **支付与套餐（可选）**：默认仅钱包支付；`/admin/payments` 配置在线渠道（支付宝/微信/Stripe/Airwallex 等）、Public Base URL 与汇率；`/admin/plans` 配置分组/套餐/订单/退款；`/admin/cards` 管理充值卡。
+9. **对象存储（可选）**：默认本地对象目录 `./data/objects`（容器内 `/app/data/objects`）；`/admin/storage` 可切换 AWS S3 / Cloudflare R2 / MinIO（需桶与凭据）。
+10. **按需开启**：`/admin/tools`（MCP/Skills，MCP 相关默认关闭）、`/admin/content-audit`（默认关闭）、`/admin/alerts`（默认关闭）、`/admin/images`、`/admin/api-keys` 等。
+
+**最小可用上线清单**：反代 + HTTPS → 创建管理员 → `/admin/gateway` 配置 XYHELPER 接入点 → `/admin/accounts` 导入可用账号 → `/admin/users` 建用户/额度 → 关闭机器密钥 → 备份 `.env` + DB + `./data/objects`（或整目录打包）→ 发起真实聊天确认 XYHELPER 接入点可用。
+
+## 服务与端口
+
+| 服务 | 位置 | 说明 |
+| --- | --- | --- |
+| `app`（Codex Web UI） | 宿主机 `${APP_BIND_IP:-127.0.0.1}:${APP_PORT:-8002}` → 容器 `8002` | 唯一对外入口：前端、API/SSE、`/healthz`、可选 `/metrics` |
+| `postgres` | 仅容器网络 `postgres:5432`，不映射宿主机 | 默认数据库；数据在 `./data/postgres/`（绑定挂载到容器 `/var/lib/postgresql/data`） |
+| 本地对象存储 | 绑定挂载到容器 `/app/data/objects` | 附件/生成图片；数据在 `./data/objects/`；改用 S3/R2 后可另行备份 |
+| `watchtower`（可选） | 不对外 | 默认不启动；`.env` 设 `COMPOSE_PROFILES=watchtower` 才启用自动更新 |
+
+- **不使用 Docker 命名卷**：数据全部保存在部署目录内的相对路径 `./data/`。Compose 项目名固定为 `codex-web-ui`（容器/网络名）；同一台主机运行多套部署时，请分别使用不同目录、不同 `APP_PORT`，并设置不同的 `COMPOSE_PROJECT_NAME`（`docker compose` 会读取环境变量或 `.env`）。
+- `data/postgres` 由 Postgres 官方 entrypoint 在启动时修正属主；`data/objects` 由 `./deploy.sh` 创建并设为容器用户 `10001:101`（直接 `docker compose up` 不会设置权限，可能导致附件/图片写入失败）。
+- 不包含 Redis；当前为**单实例**架构（进程内并发/限流/SSE 缓冲/审批等待/邮件队列），不要水平扩展多个 app 实例连接同一数据库。
+- 日志输出到 stdout，由 Docker `json-file` 保存（单文件 10MB × 3）；`docker compose logs -f app` 查看。
+- 健康检查：`GET /healthz` 会 ping 数据库并返回账号池计数；数据库不可用返回 503，**零可用账号仍返回 200**（仅 liveness）。详见[故障排查](docs/config/troubleshooting.md)。
+
+## 数据目录与整目录迁移
+
+数据（数据库、附件/生成图片）、配置（`.env`）与备份（`backups/`）都在部署目录内，停止服务后可直接把整个目录打包搬到新主机：
+
+```bash
+# 旧主机（部署目录 /opt/codex-web-ui）：停止服务（data/ 保留在目录中）
+cd /opt/codex-web-ui
+docker compose down
+
+# 打包整个部署目录（root 执行可保留 data/postgres 与 data/objects 的属主；包含 .env 密钥）
+tar -czpf /root/codex-web-ui-$(date -u +%Y%m%d-%H%M%S).tgz -C /opt codex-web-ui
+
+# 新主机：解包到同一路径（或任意目录）
+tar -xzpf codex-web-ui-*.tgz -C /opt
+cd /opt/codex-web-ui
+./deploy.sh        # 使用原 .env 与 ./data，无需初始化/迁移数据；如需改端口/域名按需编辑 .env
+```
+
+注意事项：
+
+- **先停服务再打包**：`docker compose down` 只移除容器/网络，`./data` 会保留；不要在运行中打包数据库目录，否则可能不一致。
+- **权限**：`data/postgres` 属主为 Postgres 用户（如 `70:0`）、`data/objects` 为 `10001:101`。请用 root 执行 `tar -czpf` / `tar -xzpf`（或打包后用 `chown -R 10001:101 data/objects` 修正）；`./deploy.sh` 也会修正 `data/objects` 属主。
+- **安全**：归档包含 `.env`（数据库密码、管理员密钥、`CREDENTIALS_ENCRYPTION_KEY`）与完整业务数据；请限制权限、加密保管，不要放到公开位置或提交 Git。
+- **新环境**：目标主机需安装 Docker/Compose v2；`./deploy.sh` 会按 `.env` 的端口/镜像 tag 启动并做健康检查；反向代理/域名按新环境调整。同机迁移请先停止旧目录的容器（或使用新的 `COMPOSE_PROJECT_NAME` + `APP_PORT`）再启动新目录，避免容器/端口冲突。
+- **旧命名卷部署**（私有 `docker-compose.prod.yml` 或本仓库早期使用 `codex-web-ui_postgres_data`/`codex-web-ui_object_data` 的版本）不能直接随目录打包，需先导出到 `./data/` 或 `pg_dump`/`pg_restore`，步骤见[升级与回滚](docs/config/upgrade.md#从自建部署迁移)。
+- 仅备份数据（不搬目录）仍可用 `scripts/backup.sh` / `scripts/restore.sh`，见[备份与恢复](#备份与恢复)。
+
+## 配置
+
+- `.env` 仅保留启动引导/基础设施/安全项：数据库（`POSTGRES_*` / 可选 `PROD_DATABASE_URL`）、管理员密钥（`ADMIN_API_KEY` / `ADMIN_API_KEY_ENABLED`）、加密根密钥（`CREDENTIALS_ENCRYPTION_KEY`）、入口（`APP_BIND_IP` / `APP_PORT`）、镜像 tag（`CODEX_WEB_UI_TAG`）、会话/迁移/HSTS（`SESSION_TTL` / `AUTO_MIGRATE` / `HSTS_MAX_AGE`）、可选 `METRICS_TOKEN`、`OBJECT_STORAGE_DIR`、`TZ`、`COMPOSE_PROFILES`。逐项说明与约束见 [部署配置](docs/config/README.md) 与 [.env.example](.env.example)。
+- 外部 PostgreSQL：在 `.env` 填 `PROD_DATABASE_URL`，`./deploy.sh` 会自动跳过内置 `postgres` 并只启动 `app`（`--no-deps`）；备份/恢复脚本支持外部库，详见 [部署配置](docs/config/README.md) 与 [备份与恢复](docs/config/backup.md)。
+- 镜像版本：`CODEX_WEB_UI_TAG` 默认 `latest`，可固定为 GHCR 版本 tag（如 `v20261226-c93880a`）。可用 tag 见 GHCR 包页面或 `docker pull` 日志。
+- 所有产品/业务设置都在 `/admin/*`，升级后旧产品环境变量被忽略；不要通过修改 compose 来开启功能，详见 [管理后台配置指南](docs/config/admin.md)。
+
+## 反向代理与 HTTPS
+
+应用只监听 HTTP，TLS 在反向代理/Ingress 终止。**SSE 路径（`/api/chat/stream`、`/v1/responses`）必须关闭代理缓冲并设置较长读超时**；上传/听写需要足够大的请求体限制；前端与 API 必须同源（应用不发送 CORS 头）。
+
+Caddy 示例（自动 HTTPS）：
+
+```caddy
+app.example.com {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:8002 {
+        flush_interval -1
+        transport http {
+            read_timeout 300s
+            write_timeout 300s
+        }
+    }
+}
+```
+
+Nginx 示例：
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name app.example.com;
+    ssl_certificate     /etc/ssl/app/fullchain.pem;
+    ssl_certificate_key /etc/ssl/app/privkey.pem;
+
+    client_max_body_size 40m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8002;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # SSE / 流式响应
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+    }
+}
+```
+
+- 确认 HTTPS 正常后，在 `.env` 设 `HSTS_MAX_AGE=31536000` 并执行 `./deploy.sh`，应用会返回 HSTS（CSP 同时启用 `upgrade-insecure-requests`）；不要在对 HTTPS 没把握前启用。
+- 防火墙只放行 `22`、`80`、`443`；`8002` 仅本机监听。不要在没有 TLS 的情况下把 `8002` 直接暴露到公网。
+- 上游接入点请直接使用 xyhelper 官方提供的 **XYHELPER 接入点**地址；本部署不支持把其他代理、自建反代或第三方中转作为接入点，详见 [上游接入点指南](docs/config/upstream.md)。
+- 更多系统优化、防火墙、Caddy 安装与完整步骤见 [安装指南](docs/install/README.md)。
+
+## 升级
+
+升级只拉取新镜像并重建容器，**不会覆盖 `.env`、compose 文件或 `./data` 数据目录**；数据库迁移由应用启动时自动执行。
+
+```bash
+cd codex-web-ui
+# 推荐：升级前自动备份（数据库 + ./data/objects），随后拉取镜像、等待进行中的生成结束、重建并做健康检查
+./deploy.sh --backup
+```
+
+- 默认会等待进行中的生成结束（`messages.status='streaming'` 为 0，最长 180 秒；`--wait-seconds` 可调），避免硬中断用户对话；超时会中止并提示，确认可中断后再用 `--force`。
+- `./deploy.sh` 会保留 `.env` 中所有真实密钥/配置，仅补全空/占位项；检测到已有 `data/` 数据目录但 `.env` 缺失或密钥为空/占位时会**拒绝启动**并提示恢复原 `.env`，不会覆盖已有数据。
+- 受控升级：在 `.env` 将 `CODEX_WEB_UI_TAG` 固定为具体版本 tag，确认无误后再升级；`./deploy.sh` 成功后会清理悬空镜像，但带 tag 的版本仍可从 GHCR 拉取。
+- **回滚**：数据库迁移只向前执行，没有自动降级。回滚镜像前请确认兼容性或使用升级前备份恢复（`scripts/restore.sh`）；不要只回滚镜像而不评估数据库结构变化。
+- **不要** `git reset --hard`、`git checkout .` 或删除 `data/` 来升级/排障——会丢失本地改动/数据。升级只需 `./deploy.sh`，无需拉取仓库文件；停止服务后整目录打包迁移见[数据目录与整目录迁移](#数据目录与整目录迁移)。
+- 自动更新：默认关闭。如确需自动更新，可在 `.env` 设 `COMPOSE_PROFILES=watchtower`（仅更新 app，镜像 scope 限定）；它**不会等待生成结束、不会自动备份**，可能中断生成并触发迁移，生产不推荐。可用宿主机 cron 定时执行 `./deploy.sh --backup` 代替。
+- 详细升级/回滚/迁移步骤见 [升级与回滚](docs/config/upgrade.md) 与 [CHANGELOG](CHANGELOG.md)。
+
+## 备份与恢复
+
+```bash
+# 备份数据库 + ./data/objects → backups/<UTC 时间>/{db.dump,objects.tgz,manifest.json}
+scripts/backup.sh
+
+# 校验备份并查看恢复计划（不改动数据，默认 dry-run）
+scripts/restore.sh --backup backups/20261227-031500
+
+# 正式恢复：先自动安全备份，再停 app → 恢复 DB 与 ./data/objects → 启动 app → 健康检查
+scripts/restore.sh --backup backups/20261227-031500 --apply --yes
+
+# 仅备份数据库（使用 S3/R2 时；对象桶需另行备份）
+scripts/backup.sh --no-objects
+```
+
+- 必须同时保存：**数据库**、**`./data/objects`**（或 S3/R2 桶）、**`.env`（尤其 `CREDENTIALS_ENCRYPTION_KEY`）**。数据库在 `./data/postgres` 中，由 `pg_dump` 逻辑备份；`scripts/backup.sh` 不会备份 `.env` 与加密密钥。没有加密密钥，数据库中的账号令牌/集成凭据无法解密。临时备份/演练可用脚本；**整目录迁移**可直接打包部署目录（含 `./data/postgres`、`./data/objects`、`.env`、`backups/`），见[数据目录与整目录迁移](#数据目录与整目录迁移)。
+- 备份脚本支持内置 PostgreSQL 与外部 `PROD_DATABASE_URL`；默认保留 14 天（`--retention-days N` 可调，0 关闭）；同一时间只能运行一个备份/恢复任务；备份文件权限受限、清单不含任何密钥/连接串。
+- 恢复默认 dry-run；`--apply` 需要 `--yes`（或 `RESTORE_CONFIRM=yes`）。恢复前会先备份当前状态（`--no-safety-backup` 可跳过但不推荐），失败时尽量重新启动 app。恢复时 `.env` 的 `CREDENTIALS_ENCRYPTION_KEY` 必须与备份时一致；S3/R2 对象桶需按同一时间点另行恢复。
+- 详细格式、手动命令、S3/R2、异地保存、演练与恢复后检查见 [备份与恢复](docs/config/backup.md)。
+
+### 从自建/旧部署迁移
+
+已有自建 Codex Web UI 部署（如私有 `docker-compose.prod.yml`、旧命名卷 `codex-web-ui-prod_*`）迁移到本仓库时：**先备份旧库/旧命名卷/`.env`** → 保留原 `CREDENTIALS_ENCRYPTION_KEY`、`ADMIN_API_KEY`、数据库密码 → 把数据库与对象数据导入新部署的 `./data/postgres`、`./data/objects`（`pg_dump`/`pg_restore`，或停旧栈后导出旧卷到 `data/`；也可用备份恢复）→ 启动自动迁移 → 在 `/admin/gateway` 重新配置 XYHELPER 接入点并发起真实聊天确认可用 → 检查账号/邮件/支付/存储等加密数据可读。旧产品环境变量不会再生效；详细命令与顺序见 [升级与回滚 §从自建部署迁移](docs/config/upgrade.md#从自建部署迁移)。若两套都是本仓库的绑定目录部署，直接停服务后打包整个目录即可（[整目录迁移](#数据目录与整目录迁移)）。
+
+## 安全
+
+- **网络**：默认仅监听 `127.0.0.1:8002`，公网只暴露反代的 `80/443`；不要在无 TLS 时暴露 `8002`。
+- **密钥**：`.env` 权限 600、绝不提交；`CREDENTIALS_ENCRYPTION_KEY` 不可更换；`ADMIN_API_KEY` 仅首次建管理员/应急，确认管理员登录后设 `ADMIN_API_KEY_ENABLED=false`。
+- **默认关闭**：自助注册、邮箱验证码登录、SMTP/邮件、在线支付渠道、API Key、内容审计、MCP（含审批/授权）、告警中心默认关闭，按需开启；只读分享链接仅在用户主动创建后存在；开启前阅读管理页说明。
+- **容器**：非 root 镜像、只读根文件系统、`/tmp` tmpfs、丢弃全部 capabilities、`no-new-privileges`；数据库不映射宿主机端口；日志轮转。
+- **应用**：`APP_ENV=production` 关闭错误栈；管理端/用户端登录分离；`/api/admin` 仅管理员会话或机器密钥；CSP、HTML 转义、链接协议限制等内置；不提供内置 TLS/CORS，由反代层负责。
+- **邮件/注册**：启用注册前先配 SMTP 并测试；`public_base_url` 必须是对外 HTTPS 域名，否则验证/重置链接错误；SMTP 密码与邮件正文加密存储，管理端不回显正文/密码。
+- **备份**：备份文件含用户/账单数据，请存放在受限目录/加密介质并异地保存；不要放进 Web 根目录或提交 Git。
+
+## 常见问题
+
+- 聊天失败/提示上游不可用：`/admin/gateway` 未配置、接入点不可达，或填写的不是 XYHELPER 接入点；先看管理端「上游网关」页面提示与 `docker compose logs app`。本部署仅支持 XYHELPER 接入点，详见 [上游接入点指南](docs/config/upstream.md)。
+- 提示没有可用 Codex 账号：`/admin/accounts` 导入账号/重新授权/清除错误；`/healthz` 中 `usable=0` 仍返回 200。
+- 注册入口不显示/无法注册：注册默认关闭；需先在 `/admin/email` 配好 SMTP 并测试发送，再到 `/admin/registration` 开启；检查 `public_base_url` 与服务条款/隐私链接。
+- 收不到邮件：看 `/admin/email` 发送队列/失败原因、SMTP 测试连接、`public_base_url`、发件域 SPF/DKIM/DMARC；队列重试/取消见管理页。
+- 上传失败/听写不可用：反代请求体上限（`client_max_body_size 40m`）与超时；听写需 HTTPS 安全上下文。
+- 支付回调失败：`/admin/payments` 的 Public Base URL 必须是公网 HTTPS 可访问地址；渠道密钥/回调配置正确。
+- 数据库/密钥错误：不要更换 `CREDENTIALS_ENCRYPTION_KEY`、不要删除 `data/` 目录；已有 `data/` 与 `.env` 不匹配时恢复原 `.env` 或备份。`data/objects` 权限异常时以 root 运行 `./deploy.sh` 或执行 `chown -R 10001:101 data/objects`。详见[故障排查](docs/config/troubleshooting.md)。
+
+## 文档
+
+- [安装指南](docs/install/README.md)：系统准备、一键/手动安装、首个管理员、反向代理/HTTPS、常用命令、升级概览。
+- [部署配置](docs/config/README.md)：`.env` 全表、密钥约束、外部 PostgreSQL、镜像 tag、`./data` 数据目录与安全边界。
+- [管理后台配置指南](docs/config/admin.md)：首次配置顺序、17 个管理页逐项说明、默认值与安全建议。
+- [上游接入点指南（XYHELPER 接入点）](docs/config/upstream.md)：获取/配置 XYHELPER 接入点、`/admin/gateway`、Codex 账号导入与健康、常见症状。
+- [备份与恢复](docs/config/backup.md)：脚本/手动备份、恢复演练、S3/R2、密钥与迁移。
+- [升级与回滚](docs/config/upgrade.md)：备份、安全等待、固定 tag、回滚限制、watchtower/cron、整目录迁移、自建/命名卷部署迁移。
+- [故障排查](docs/config/troubleshooting.md)：健康/指标/日志语义、常见错误表、不要做的事。
+- [界面预览](docs/preview/README.md) · [变更日志](CHANGELOG.md)
+
+## 已知边界与说明
+
+- 单实例部署（无 Redis/HA/多副本）；不支持 ARM64 镜像、Kubernetes/Helm、macOS/Windows 主机。
+- 本仓库不包含 XYHELPER 接入点、Codex 账号、邮件/支付/对象存储服务；文档不声称已实测外部 SMTP、支付渠道或接入点，请以实际环境测试为准；上游仅支持 XYHELPER 接入点。
+- 自动更新（watchtower）默认关闭且不推荐用于生产；升级前请备份并等待空闲。
+- 本部署仓库的 smoke 验收覆盖：全新安装（内置/外部 PostgreSQL）与 `./data` 相对路径绑定挂载、管理员创建/登录、管理页面、升级/等待/健康检查、备份/恢复（dry-run、apply、安全备份）、整目录打包迁移、已有数据目录保护；不覆盖真实上游/支付/外部 SMTP。
+- 迁移/升级前请阅读 [升级与回滚](docs/config/upgrade.md)；任何生产变更先备份并保留回滚路径。

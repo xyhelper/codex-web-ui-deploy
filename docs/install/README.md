@@ -1,0 +1,266 @@
+# 安装指南
+
+本指南面向首次部署 Codex Web UI 的服务器管理员；只想最快跑起来可直接看 [README 快速部署](../../README.md#快速部署)。升级、备份与排障见 [升级与回滚](../config/upgrade.md)、[备份与恢复](../config/backup.md)、[故障排查](../config/troubleshooting.md)。
+
+## 1. 前置条件
+
+- **服务器**：Linux x86_64（镜像当前仅 `linux/amd64`），建议 2C4G 起步、磁盘 ≥10GB。当前为单实例应用 + PostgreSQL，不需要 Redis。
+- **Docker**：Docker Engine + Docker Compose v2（命令为 `docker compose`，不是旧 `docker-compose`）。参考 [Docker 官方安装](https://docs.docker.com/engine/install/)。
+- **基础工具**：`git`、`curl`、`openssl`；备份/恢复脚本另需 `python3`（Ubuntu/Debian 默认自带）。
+- **网络**：服务器需能拉取 `ghcr.io` 与 Docker Hub 镜像；能访问你选择的上游网关；对外服务需要域名 + TLS（推荐 Caddy 自动证书）。
+- **XYHELPER 接入点**：本部署**仅支持 XYHELPER 接入点**（从 xyhelper 官方渠道获取）；在管理后台 `/admin/gateway` 配置接入点地址。不支持其他代理/自建反代/第三方中转；详见 [上游接入点指南](../config/upstream.md)。
+- **Codex 账号**：`auth.json` / accessToken / OAuth 授权链接；在管理后台导入。
+- **管理员权限**：建议以 `root` 运行安装/升级/备份/迁移（`data/objects` 需设为容器用户 `10001:101`；`tar` 整目录迁移需保留属主）；`APP_PORT` 默认 8002（仅本机）。
+- **数据持久化**：全部位于部署目录 `./data/`（`data/postgres/`、`data/objects/`，相对路径绑定挂载，不使用 Docker 命名卷）；停止服务后可直接打包整个部署目录迁移，见 [数据目录与整目录迁移](../../README.md#数据目录与整目录迁移)。
+
+> 本部署包不包含上游网关、Codex 账号、域名/证书、SMTP、支付渠道或 S3/R2 存储；这些需自行准备并在管理后台配置。
+
+## 2. 系统准备（推荐）
+
+### 时间同步与时区
+
+```bash
+timedatectl set-timezone Asia/Shanghai
+# 确保系统时间准确（影响登录会话、支付订单、邮件链接等）
+timedatectl status
+```
+
+### 文件描述符与 inotify（可选，规模较大时）
+
+```bash
+cat >>/etc/sysctl.conf <<'SYSCTL_EOF'
+fs.inotify.max_user_instances=5120
+fs.inotify.max_user_watches=2621440
+fs.file-max=65535
+SYSCTL_EOF
+sysctl -p
+```
+
+### Docker 日志轮转（可选）
+
+服务已为容器配置 `json-file` 10MB × 3；如系统还有其他容器，可全局设置：
+
+```bash
+mkdir -p /etc/docker
+cat >/etc/docker/daemon.json <<'DOCKER_EOF'
+{
+  "log-driver": "json-file",
+  "log-opts": { "max-size": "10m", "max-file": "3" }
+}
+DOCKER_EOF
+systemctl restart docker
+```
+
+> 修改 Docker daemon 配置并重启 Docker 会重启该主机上的所有容器（包括生产服务），请先确认影响并在维护窗口执行；单纯部署本应用不需要改这里。
+
+### 防火墙
+
+只放行 SSH、HTTP/HTTPS；**不要**对公网开放 8002（默认仅本机监听）和 5432（未映射）：
+
+```bash
+ufw allow 22/tcp
+ufw allow 80/tcp
+ufw allow 443/tcp
+ufw enable
+```
+
+> 如需临时直接访问 `http://服务器IP:8002` 测试，可在 `.env` 设 `APP_BIND_IP=0.0.0.0` 并 `./deploy.sh`；测试完请改回 `127.0.0.1` 并配置 HTTPS，切勿长期明文暴露。
+
+## 3. 安装
+
+### 方式一：一键安装
+
+```bash
+curl -sSfL https://raw.githubusercontent.com/xyhelper/codex-web-ui-deploy/main/quick-install.sh | bash
+```
+
+- 默认安装到当前目录下 `codex-web-ui/`；可用 `INSTALL_DIR=/opt/codex-web-ui` 指定目录。
+- 自动生成 `.env`（随机 `POSTGRES_PASSWORD`、`ADMIN_API_KEY`、`CREDENTIALS_ENCRYPTION_KEY`，权限 600），拉取镜像并启动，等待 `/healthz` 通过。
+- 目标目录已存在且非空时脚本会拒绝覆盖；升级请进入已有目录执行 `./deploy.sh`。
+
+### 方式二：手动安装
+
+```bash
+git clone --depth=1 -b main https://github.com/xyhelper/codex-web-ui-deploy.git codex-web-ui
+cd codex-web-ui
+./deploy.sh
+```
+
+也可先 `cp .env.example .env` 并手动填入密钥（空值会被 compose 拒绝启动）：
+
+```bash
+cp .env.example .env
+chmod 600 .env
+sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(openssl rand -hex 24)|" .env
+sed -i "s|^ADMIN_API_KEY=.*|ADMIN_API_KEY=$(openssl rand -hex 32)|" .env
+sed -i "s|^CREDENTIALS_ENCRYPTION_KEY=.*|CREDENTIALS_ENCRYPTION_KEY=$(openssl rand -base64 32)|" .env
+./deploy.sh
+```
+
+### 验证启动
+
+```bash
+curl -fsS http://127.0.0.1:8002/healthz
+# {"status":"ok","accounts":{"usable":0,"total":0,"error":0,"next_unpause_at":null}}
+docker compose ps
+docker compose logs --tail=50 app
+```
+
+首次启动会自动执行数据库迁移（当前镜像 v66 对应迁移 66），并创建 `./data/postgres` 与 `./data/objects`。可检查：
+
+```bash
+ls -ld data data/postgres data/objects
+# data/postgres 应为 postgres 用户（如 70:0）；data/objects 应为 10001:101（容器 app 用户）
+```
+
+日志中应看到：
+
+- `runtime settings: source=db ...`
+- `email delivery: enabled=false (admin-managed; /admin/email; no env)`
+- `chatproxy: configured=false (admin-managed; ...)`（尚未配置上游时）
+
+## 4. 创建第一个管理员
+
+系统没有默认管理员，也不开放自助注册。使用 `.env` 中的机器密钥创建：
+
+```bash
+cd codex-web-ui
+ADMIN_API_KEY=$(grep '^ADMIN_API_KEY=' .env | cut -d= -f2-)
+curl -X POST "http://127.0.0.1:8002/api/admin/users" \
+  -H "X-Admin-Key: $ADMIN_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"admin@example.com","password":"replace-with-a-strong-password","display_name":"Admin","role":"admin"}'
+```
+
+- 若修改过 `APP_PORT`，把 `8002` 换成实际端口；若通过反代访问，可用 `https://你的域名`。
+- 登录：`http://127.0.0.1:8002/login`（或反代域名）；管理后台在 `/admin/users` 等 `/admin/*` 页面。
+- 确认管理员登录正常后，在 `.env` 设 `ADMIN_API_KEY_ENABLED=false` 并执行 `./deploy.sh`，关闭机器密钥（`/api/admin` 只接受管理员登录会话）。忘记管理员密码时可临时改回 `true` 重启，用机器密钥创建/修复管理员后再关闭。
+- 不要用机器密钥做日常管理；生产建议每个管理员独立账号。
+
+## 5. 反向代理与 HTTPS
+
+应用只提供 HTTP；请用 Caddy/Nginx 终止 TLS，并反向代理到 `127.0.0.1:8002`。**SSE（`/api/chat/stream`、`/v1/responses`）必须关闭缓冲并设置长超时**。
+
+### Caddy（推荐，自动 HTTPS）
+
+安装 Caddy（见 [官方文档](https://caddyserver.com/docs/install)），`/etc/caddy/Caddyfile`：
+
+```caddy
+app.example.com {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:8002 {
+        flush_interval -1
+        transport http {
+            read_timeout 300s
+            write_timeout 300s
+        }
+    }
+}
+```
+
+```bash
+systemctl reload caddy
+```
+
+### Nginx
+
+```nginx
+server {
+    listen 80;
+    server_name app.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name app.example.com;
+    ssl_certificate     /etc/ssl/app/fullchain.pem;
+    ssl_certificate_key /etc/ssl/app/privkey.pem;
+
+    # 附件/听写/上传需求；应用服务端请求体上限约 40MiB
+    client_max_body_size 40m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8002;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # SSE / 流式响应
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+    }
+}
+```
+
+```bash
+nginx -t && systemctl reload nginx
+```
+
+### 启用 HSTS
+
+确认 HTTPS 正常后，在 `.env` 设置：
+
+```bash
+HSTS_MAX_AGE=31536000
+```
+
+执行 `./deploy.sh` 生效；应用会返回 `Strict-Transport-Security`，CSP 同时加入 `upgrade-insecure-requests`。**不要在 HTTPS 未稳定前启用**。
+
+### 注意事项
+
+- 前端与 API **必须同源**；应用不发送 CORS 头。不要尝试把前端放到其他域名。
+- 反代必须保留 `Host`、`X-Forwarded-For`、`X-Forwarded-Proto`；不要改写 `/api/*`、`/v1/*` 路径。
+- 上游接入点请直接使用 xyhelper 官方提供的 **XYHELPER 接入点**地址；本部署不支持把其他代理、自建反代或第三方中转作为接入点，详见 [上游接入点指南](../config/upstream.md)。
+- 上传失败/413：检查反代 `client_max_body_size`（建议 ≥40m）和超时。
+- 语音听写依赖浏览器麦克风，必须 HTTPS 安全上下文。
+- 邮件中的验证/重置/审核链接来自 `/admin/email` 的 `public_base_url`，请填正式 HTTPS 域名。
+
+## 6. 首次配置与上线
+
+按 [管理后台配置指南](../config/admin.md) 完成：上游网关 → Codex 账号 → 模型/价格 → 用户/额度 → 系统设置 → （可选）注册/邮件、支付/套餐、对象存储。最小上线清单：
+
+1. 反代 + HTTPS 可用，`HSTS_MAX_AGE` 按需启用；
+2. 创建管理员并关闭机器密钥；
+3. `/admin/gateway` 配置 XYHELPER 接入点，并发送真实聊天确认可用；
+4. `/admin/accounts` 至少一个可用账号；
+5. `/admin/users` 创建用户/额度（或开启注册前先配好 SMTP）；
+6. 备份 `.env`（尤其 `CREDENTIALS_ENCRYPTION_KEY`）与 `data/`（DB 与 `data/objects`），或停止服务后整目录打包；
+7. 验证：登录 → 聊天 → 用量/额度 → 上传附件 → 管理员告警/日志。
+
+## 7. 常用管理命令
+
+以下命令在部署目录（`codex-web-ui/`）执行：
+
+```bash
+docker compose ps                       # 容器状态与健康
+docker compose logs -f app              # 应用日志
+docker compose logs -f postgres         # 数据库日志
+curl -fsS http://127.0.0.1:8002/healthz # 健康检查（DB + 账号池计数）
+docker compose exec app sh -c 'wget -qO- http://127.0.0.1:8002/healthz'
+docker compose exec postgres psql -U "$(grep '^POSTGRES_USER=' .env | cut -d= -f2-)" -d "$(grep '^POSTGRES_DB=' .env | cut -d= -f2-)"   # 进入 psql
+docker compose restart app              # 重启应用（升级请用 ./deploy.sh）
+./deploy.sh                             # 拉取镜像并安全重建（保留 .env/数据）
+./deploy.sh --backup                    # 升级前备份 + 安全重建
+./deploy.sh --help                      # 查看全部选项
+scripts/backup.sh                       # 备份 DB + ./data/objects
+scripts/restore.sh --backup backups/<时间戳>                 # 校验/演练
+scripts/restore.sh --backup backups/<时间戳> --apply --yes   # 正式恢复
+
+# 整目录打包迁移（先停服务；root 执行；归档含 .env 密钥与业务数据，请妥善保管）
+docker compose down
+tar -czpf /root/codex-web-ui-$(date -u +%Y%m%d-%H%M%S).tgz -C "$(dirname "$PWD")" "$(basename "$PWD")"
+# 新主机：tar -xzpf ... -C /opt && cd /opt/codex-web-ui && ./deploy.sh
+```
+
+- 升级/回滚详见 [升级与回滚](../config/upgrade.md)；备份/恢复详见 [备份与恢复](../config/backup.md)；整目录迁移与旧命名卷迁移见[升级与回滚](../config/upgrade.md#整目录迁移)与 [从自建部署迁移](../config/upgrade.md#从自建部署迁移)。
+- 查看数据库/迁移版本：
+
+```bash
+docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT max(version_id) FROM goose_db_version"'
+```
+
+- 若更改过 `.env` 中的 `POSTGRES_USER`/`POSTGRES_DB`，上述命令中的 `-U`/`-d` 需对应替换。

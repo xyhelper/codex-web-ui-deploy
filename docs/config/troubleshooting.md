@@ -1,0 +1,237 @@
+# 故障排查
+
+> 本文面向部署与运维人员：先看健康/日志/指标，再按症状定位。上游接入点（XYHELPER 接入点）的获取/配置与症状见[上游接入点指南（XYHELPER 接入点）](./upstream.md)；管理后台配置见[管理后台配置指南](./admin.md)；备份恢复见[备份与恢复](./backup.md)；升级回滚见[升级与回滚](./upgrade.md)。
+>
+> 所有命令默认在部署目录执行；内置数据库命令通过容器内 `POSTGRES_USER`/`POSTGRES_DB` 读取库名，如使用外部数据库（`PROD_DATABASE_URL`）请改用对应 `psql`/DSN 或数据库客户端。**不要把 `ADMIN_API_KEY`、`CREDENTIALS_ENCRYPTION_KEY`、`.env` 全文、账号凭据或用户密码粘贴到工单/聊天/截图里。**
+
+## 1. 先做这五步
+
+```bash
+cd codex-web-ui   # 你的部署目录（按实际修改）
+docker compose ps                       # app / postgres 是否 healthy、是否反复重启
+docker compose logs --tail=200 app      # 应用最近日志（含启动与错误）
+curl -sS http://127.0.0.1:8002/healthz  # 健康与账号池计数
+grep -E '^(APP_BIND_IP|APP_PORT|CODEX_WEB_UI_TAG|AUTO_MIGRATE|ADMIN_API_KEY_ENABLED|HSTS_MAX_AGE|POSTGRES_USER|POSTGRES_DB)=' .env
+```
+
+不要只看 `/healthz` 的 HTTP 状态码：**零可用账号仍返回 200**，请同时看 `accounts.usable`；`docker compose ps` 健康但 `accounts.usable=0` 是"能服务、但聊不了"的典型状态。
+
+## 2. 健康、日志与指标怎么读
+
+### 2.1 `/healthz`
+
+- 无鉴权、`Cache-Control: no-store`；只读数据库与账号池，不访问上游、不消耗重置卡。
+- 正常：`200 {"status":"ok","accounts":{"usable":3,"total":4,"error":1,"next_unpause_at":null}}`。
+- 数据库 ping 失败：`503 {"status":"unhealthy"}`；容器会继续运行但无法服务。
+- `accounts` 聚合查询失败时会记录 WARN 并省略该字段（不是 0）；零可用账号仍 `200`，避免容器重启循环。
+- `usable` 与调度器一致（active + 可调度 + 未冷却）；`total = usable + cooling + error + disabled`；`next_unpause_at` 为冷却账号最早恢复时间（RFC3339 UTC 或 `null`）。管理员在 `/admin/accounts` 或健康接口可看 `needs_reauth` 等详细分类。
+
+### 2.2 Prometheus `/metrics`
+
+- 仅当 `.env` 的 `METRICS_TOKEN` 非空才启用；为空时 `GET /metrics` 返回 404。启用后只接受 `Authorization: Bearer <token>`（缺失/错误 → 401 + `WWW-Authenticate: Bearer realm="metrics"`），不接受管理员会话或 `X-Admin-Key`。抓取不写请求日志、不计入自身指标。
+
+```bash
+METRICS_TOKEN=$(grep '^METRICS_TOKEN=' .env | cut -d= -f2-)
+curl -fsS -H "Authorization: Bearer $METRICS_TOKEN" http://127.0.0.1:8002/metrics | head -30
+```
+
+- 常用指标：`codex_http_requests_total{method,route,status_class}`、`codex_http_request_duration_seconds_*`、`codex_accounts_usable/cooling/error/disabled/total/needs_reauth`、`codex_active_generations`、`codex_tool_approvals_pending`、`codex_quota_holds_active`、`codex_content_audit_jobs_pending`、`codex_build_info`。标签不含用户/邮箱/token/会话 ID。个别采集失败只省略对应样本，端点仍 200。
+
+### 2.3 日志
+
+- 日志输出到 stdout，由 Docker `json-file` 保存（单文件 10MB、保留 3 个）；`docker compose logs -f app`、`docker compose logs --tail=200 postgres`。
+- 启动时值得确认的日志（不包含密钥）：
+  - `runtime settings: source=db ...`（运行时设置来源）
+  - `chatproxy: configured=true host=<host>` 或 `chatproxy: configured=false ...`
+  - `user concurrency: default=5 wait=30s max_waiters=20 source=db`
+  - `email delivery: enabled=false ...`（或 `enabled=true host=...`，不显示密码）
+  - `request logs: enabled=true retention_days=30 ...`（请求日志采集与保留）
+  - `subscription auto-renew: enabled every ...`（启用自动续费调度时）
+  - 接入点/上游请求失败、账号错误等会记录在日志中；管理端「上游网关」页面也会显示接入点状态与提示
+  - 优雅关闭：`server gracefully shutting down by signal: terminated` / `all servers shutdown`
+- 日志不含请求体/密码/token，但账号错误信息、上游错误与 URL 主机可能出现在日志里；对外分享前请脱敏。
+
+### 2.4 数据库只读检查（内置 postgres）
+
+```bash
+# 当前迁移版本（当前镜像（v66）迁移版本为 66；以实际输出为准）
+docker compose exec -T postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT max(version_id) FROM goose_db_version WHERE is_applied;"'
+# 账号状态（不输出凭据）
+docker compose exec -T postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT id, status, schedulable, cooldown_until FROM codex_accounts WHERE deleted_at IS NULL ORDER BY id;"'
+# 邮件发送队列
+docker compose exec -T postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT status, count(*) FROM email_outbox GROUP BY status;"'
+```
+
+使用外部 PostgreSQL 时改成本机 `psql "$PROD_DATABASE_URL"` 或临时容器；不要在命令行历史中留下连接串。
+
+### 2.5 数据目录与权限
+
+- 数据保存在部署目录内：`./data/postgres`（数据库，由 Postgres 启动时维护属主，如 `70:0`）与 `./data/objects`（本地对象目录，属主应为容器用户 `10001:101`）；**不使用 Docker 命名卷**。`.env`、`data/`、`backups/` 都在部署目录内，可整目录打包迁移。
+- 检查：`ls -la data data/postgres data/objects`、`du -sh data/postgres data/objects`；`data/objects` 属主异常时以 root 运行 `./deploy.sh` 或执行 `chown -R 10001:101 data/objects`。
+- 同一台主机运行多套部署：使用不同目录、不同 `APP_PORT`，并设置不同 `COMPOSE_PROJECT_NAME`，避免容器/网络/端口冲突。
+
+## 3. 常见故障速查
+
+### 3.1 上游接入点（XYHELPER 接入点）
+
+本部署**仅支持 XYHELPER 接入点**；非 XYHELPER 接入点或其他代理不保证可用。接入点地址在 `/admin/gateway` 配置，保存即生效；保存后请发起一次真实聊天确认可用，异常时查看管理端页面提示与 `docker compose logs app`。
+
+| 现象 | 可能原因 | 处理 |
+|---|---|---|
+| 聊天报"上游 Responses 网关暂时不可用"；原始 `/v1/responses` 502；用量/文件/听写也失败；`/admin/gateway` 显示未配置 | 接入点未配置（新库默认） | 在 `/admin/gateway` 保存 XYHELPER 接入点地址；启动日志会提示接入点未配置 |
+| 已配置地址但仍报上游错误 | 协议/主机/端口写错；接入点未运行；容器访问不到接入点；路径被规整后与预期不符；防火墙拦截 | 见下方连通性检查；确保接入点监听容器可达地址；填写 xyhelper 官方渠道获取的 XYHELPER 接入点地址；修改后发起一次真实聊天确认 |
+| 管理端提示接入点异常/请求失败 | 填写的不是 XYHELPER 接入点；使用了普通自建反代/第三方中转；中间层改写了请求/响应 | 本部署仅支持 XYHELPER 接入点；请改用 XYHELPER 接入点地址；确认从 app 容器可达；查看管理端提示与日志 |
+| 保存后仍走旧地址或仍失败 | 进行中的请求未结束；保存未成功；或新地址不可达 | 重新发起请求；确认页面显示已保存；检查地址与接入点状态 |
+| 普通用户只看到"上游 Responses 网关暂时不可用"等通用错误 | 用户侧只显示通用上游错误；详细提示仅管理员可见 | 管理员查看 `/admin/gateway` 页面提示与 `docker compose logs app` 定位 |
+
+**容器内连通性检查**（把地址换成你的 XYHELPER 接入点；只要收到 HTTP 响应即说明网络可达，重点看是否连接超时/拒绝）：
+
+```bash
+docker compose exec app sh -c 'wget -T 3 -S -O /dev/null http://host.docker.internal:7009/ 2>&1 | head -n 8'
+```
+
+宿主机侧确认监听与防火墙：`ss -lntp | grep 7009`（应为 `0.0.0.0:7009` 或 `*:7009`，而不是仅 `127.0.0.1`）。若接入点在另一台主机/容器，检查对应网络与安全组。接入点获取与配置见[上游接入点指南（XYHELPER 接入点）](./upstream.md)。
+
+### 3.2 账号池与并发
+
+| 现象 | 可能原因 | 处理 |
+|---|---|---|
+| 聊天报"当前没有可用的 Codex 账号"；`/healthz` 的 `usable=0`；管理页顶部提示"当前没有可用的 Codex 账号，聊天将失败"（新库/空账号池初始状态也会显示） | 没有账号；账号全部异常/禁用/不可调度；全部冷却；额度用尽自动暂停 | 看 `/admin/accounts` 与健康条：重新授权、启用、清除错误/冷却、导入备用账号；**不要靠重启容器解决** |
+| 账号显示"需要重新授权" | refresh token 失效（常见于长时间未刷新/被撤销） | 用新的 `auth.json`/`xyhelpertoken` 重新授权或重新导入；检查上游与网络 |
+| 账号全部冷却 / 5h/7d 100% | 上游 429 用量限制；冷却到重置时间；`auto_pause_on_expired` 自动暂停 | 查看用量窗口与 `next_unpause_at`；确认是否确有用量；必要时使用重置卡（消耗最早到期的一张，不可撤销）；检查是否有其他客户端共用账号 |
+| 用户请求 429 `gateway_concurrency_limit` / `gateway_queue_full` | 用户并发达上限/排队满（默认上限 5、等待 30s、每用户 20 个等待位） | `/admin/users` 看"当前在途 / 上限"；提高该用户并发、设为 `0`（不限）或让用户稍后重试；同时确认账号池容量足够 |
+| 聊天/请求偶发 429 | API Key 每分钟限流（默认 0=不限）或用户并发；也可能是上游账号 429 | 区分错误码/位置：API Key 限流是 `rate_limit_exceeded`，用户并发是 `gateway_*`，上游 429 会换号/冷却 |
+| 管理员自己也被限流 | 管理员账号同样受并发限制（默认 5） | 在 `/admin/users` 给自己设为 `0` 或提高上限 |
+
+账号诊断命令见 §2.4；重新授权与账号维护步骤见[上游接入点指南（XYHELPER 接入点）](./upstream.md)。
+
+### 3.3 上传、听写与流式输出
+
+| 现象 | 可能原因 | 处理 |
+|---|---|---|
+| 上传附件返回 413 | 反代请求体限制过小（Nginx 默认 `client_max_body_size 1m`）或超出应用限制 | 按 README 示例设 `client_max_body_size 40m;`（应用转写请求体上限 40MiB；需要更大上传时相应调大）；附件限制：每条消息最多 5 个，图片/PDF/Office/音频单文件 ≤10MB，文本/代码 ≤1MB，合计 ≤20MB，生成图片单张 ≤25MB |
+| 上传/长请求超时（504/524） | 反代读超时太短、网络到上游对象存储慢 | Nginx `proxy_read_timeout 300s; proxy_send_timeout 300s;`；Cloudflare 等 CDN 读超时通常 100s，大文件/长请求可能需要绕过或升级套餐 |
+| 听写按钮不显示/点麦克风报错 | 页面不是安全上下文（麦克风要求 HTTPS 或 `localhost`）；`/admin/settings` 关闭了听写；无可用账号/上游不可用 | 用 HTTPS 域名访问（不要用 `http://服务器IP:8002`）；确认听写开关开启、用户已登录、CHATPROXY 与账号池正常；录音单段 ≤32MiB；浏览器需允许麦克风权限 |
+| 聊天"卡住"后整段出现、或代理出现 502/504 | 反代缓冲了 SSE；读超时太短；等待并发队列 30s 叠加 | Caddy 需 `flush_interval -1` 并设置 `read_timeout 300s`/`write_timeout 300s`；Nginx 需 `proxy_buffering off; proxy_cache off; proxy_read_timeout 300s; proxy_send_timeout 300s;`（应用已返回 `X-Accel-Buffering: no`）；确认读超时 ≥ 60s（建议 300s）；Cloudflare 100s 限制可能中断长生成 |
+| 刷新/断网后回答丢失 | SSE 连接中断；可恢复流/历史轮询兜底；或服务重启导致 turn 中断 | 重新打开会话查看历史/续传；升级前用 `./deploy.sh` 等待进行中的生成结束，避免 `--force`/watchtower 打断 |
+
+### 3.4 注册、邮件与发送队列
+
+| 现象 | 可能原因 | 处理 |
+|---|---|---|
+| `/register` 不可用或提示"注册暂未开放" | 注册默认关闭 | 先在 `/admin/email` 启用邮件服务并测试，再到 `/admin/registration` 开启 |
+| 保存注册设置失败："请先在邮件设置中启用邮件服务" | 邮件服务未启用 | 先配置 SMTP、保存并启用邮件服务，再开启注册/验证码登录/管理员通知 |
+| 注册/验证/重置提示"邮箱服务暂不可用，请稍后重试" | 邮件服务未启用或 SMTP 不可用 | `/admin/email` 检查启用状态、SMTP 配置并"测试连接/测试发送" |
+| 测试连接/测试发送失败 | SMTP 主机/端口/加密方式不匹配（587 STARTTLS、465 TLS、25 none）；用户名与密码必须成对；密码错误/需应用专用密码；服务器封禁出站 25/465/587；TLS 证书问题 | 对照邮件服务商文档核对；先测试连接再测试发送；公网不要用 `none`；检查服务器出站防火墙；本部署不包含邮件服务，外部 SMTP 需你自行验证 |
+| 用户收不到验证/重置邮件 | SMTP 丢弃/进垃圾箱；发件域未配 SPF/DKIM/DMARC；`站点公开地址` 不是正式 HTTPS 导致链接错误；队列失败/暂停 | 看 `/admin/email` 的队列状态与错误；配置 SPF/DKIM/DMARC；把发件人加入测试白名单；确认 `public_base_url` 正确 |
+| 队列积压/失败 | SMTP 长时间不可用、发送限速、邮件服务被关闭 | 修复 SMTP 后保存；在队列中重试；`SELECT status, count(*) FROM email_outbox GROUP BY status;`；必要时调高每分钟发送数/重试次数 |
+| 登录提示"邮箱尚未验证"/"等待管理员审核"/"注册申请未通过审核" | 注册状态未完成 | `/admin/users` 或 `/admin/registration` 的"待处理"中通过/重发验证；必要时让用户重新注册 |
+| 启用邮件后收到大量历史订单/续费通知（正常不应发生） | 首次启用时 `notifications_since` 默认设为当前时间，不补发历史；如出现说明该值被改动或数据异常 | 在 `/admin/email` 检查设置；必要时由运维核查 `notifications_since`；不要随意批量重发/重试历史队列 |
+| 登录/验证码请求 429 | 登录失败、注册、重发、验证码或发信触发限流 | 等待窗口结束；检查反代是否正确传 `X-Forwarded-For`（否则所有用户共享代理 IP 的限流桶）；必要时在 `/admin/registration` 调整限流阈值 |
+
+### 3.5 支付与回调
+
+| 现象 | 可能原因 | 处理 |
+|---|---|---|
+| 在线渠道无法启用/校验失败 | 未填 Public Base URL；官方支付宝/微信汇率 ≤ 0；渠道凭证不完整；钱包被关闭且无在线渠道 | `/admin/payments`：填写对外 HTTPS 根地址（如 `https://你的域名`）、设置 USD→CNY 汇率 > 0、补全渠道凭证并先"校验" |
+| 用户付款成功但订单一直待支付 | 支付渠道回调未到达（Public Base URL 错误、公网/防火墙拦截、反代改写了请求体或拦截了回调、渠道后台未配置回调地址）；查单也失败 | 确认公开地址可从公网访问且 HTTPS 有效；反代不要改写 `/api/payment/webhook/*` 请求体、不要对回调做登录跳转/WAF 挑战；在渠道后台核对回调；请求日志可看到回调请求与状态；应用会轮询查单补偿 |
+| 回调返回 4xx/5xx | 签名/密钥不匹配、渠道配置错误（AppID/商户号/证书/密钥）、Public Base URL 与回调域名不一致 | 对照渠道后台重新复制密钥与回调地址；先校验支付配置；查看请求日志与渠道后台日志 |
+| 用户看到"支付功能暂未开启" | 支付总开关关闭 | `/admin/payments` 确认总开关；关闭时新订单被拒但已有待支付订单仍可完成 |
+| 余额充值不可用 | 没有启用的在线渠道、USD→CNY 汇率 ≤ 0，或金额超出最低/最高/每日限额 | 余额充值只支持在线支付；配置至少一个可用在线渠道并设置汇率 > 0；核对限额设置 |
+| 退款/取消按钮不可用或报错 | 仅符合条件的未使用钱包订单可全额退款；已用/续期/多次购买/非钱包订单不可退；已支付充值订单不可退 | 按页面提示与[管理后台配置指南](./admin.md)的订单规则处理；在线退款需渠道支持，未配置完整渠道时会报"支付渠道未配置，无法在线退款" |
+
+支付配置、回调路径（`/api/payment/webhook/alipay`、`/wxpay`、`/stripe`、`/airwallex`、`/easypay`）与渠道参数见 `/admin/payments` 页面说明。**部署包不包含支付渠道账号，也未经真实外部支付验证。**
+
+### 3.6 对象存储（S3/R2/MinIO）
+
+| 现象 | 可能原因 | 处理 |
+|---|---|---|
+| 测试连接失败 | Bucket/Endpoint/Region/凭据错误；R2 应为 `region=auto` 且 path-style 开；AWS 留空 endpoint；MinIO 填 `http(s)://host:9000`；缺少 `ListObjectsV2` 权限；容器出网/DNS/TLS 问题；时钟偏差 | 按 `/admin/storage` 表单提示与供应商预设核对；确认密钥有桶内 List/Get/Put/Delete 权限；检查出口防火墙与 DNS |
+| 保存报"缺失对象"/保存失败 | 切换时新存储缺少被引用对象，切换流程中止以防丢数据 | 不要强行切换；确认桶/前缀/权限正确后重试；旧存储保持生效 |
+| 修改 Access Key ID 后保存失败/仍用旧凭据 | 密钥只写不回显；修改 Access Key ID 后必须重新填写 Secret | 重新输入 Secret（已保存时留空表示保持原 Secret）；必要时清除 Session Token 后重填 |
+| 启动后存储显示配置错误 | 保存的配置无法解密（密钥变化）或参数非法 | 恢复原 `CREDENTIALS_ENCRYPTION_KEY`；或在 `/admin/storage` 重新填写并保存应用 |
+| 启用 S3/R2 后备份缺少对象 | `scripts/backup.sh` 默认备份 `./data/objects`（宿主机 `tar`）；S3/R2 的对象不在备份内 | 备份时加 `--no-objects`，并另行按同一时间点备份桶（开启版本/生命周期请评估，勿对前缀设置提前过期规则） |
+| 本地对象目录 `data/objects` 占满 | 生成图片/附件长期累积 | 维护任务会按软删保留期与对象 GC 宽限清理孤儿对象；`du -sh data/objects`（以 root 执行）与 `df -h` 检查占用；不要删除仍被引用的对象；改用 S3/R2 可把对象移出本地目录 |
+| 上传附件/生成图片写入失败或报权限/服务器错误 | `data/objects` 属主不是容器用户 `10001:101`（如直接 `docker compose up` 或手工建目录），或目录不可写/磁盘满 | 以 root 运行 `./deploy.sh`，或执行 `chown -R 10001:101 data/objects` 后重启 app；确认 `OBJECT_STORAGE_DIR=/app/data/objects` 且绑定挂载为 `./data/objects:/app/data/objects`；检查磁盘余量（见 §2.5） |
+| 整目录迁移后附件/图片失败 | 非 root 打包/解包导致属主变化；或未停服务就打包导致数据不一致 | 启动前执行 `chown -R 10001:101 data/objects`（`./deploy.sh` 也会修正）；迁移前先 `docker compose down` 并以 root 打包/解包（见 §3.11） |
+
+### 3.7 数据库、迁移与加密密钥
+
+| 现象 | 可能原因 | 处理 |
+|---|---|---|
+| 容器启动即退出，日志含 `CREDENTIALS_ENCRYPTION_KEY is required` / `must decode to 32 bytes` / `must be base64 encoded` | `.env` 缺失或密钥不是 32 字节 base64 | 恢复原 `.env` 备份；或按 `.env.example` 用 `openssl rand -base64 32` 生成（**仅在全新环境**；已有数据时更换会导致无法解密） |
+| 应用连不上数据库 / `/healthz` 503 / 日志有 `password authentication failed` | 数据库未就绪；`POSTGRES_PASSWORD` 与 `data/postgres` 初始化时不一致；外部数据库连接串/网络错误；磁盘满 | 看 `docker compose ps`、`docker compose logs --tail=100 postgres`；核对 `.env`（`POSTGRES_USER`/`POSTGRES_PASSWORD`/`POSTGRES_DB` 或 `PROD_DATABASE_URL`）；恢复初始化时的 `.env`/备份，不要删除 `data/postgres`；确认磁盘与连接数 |
+| 升级后无法启动，日志含 `apply migrations` 失败 | 迁移失败：磁盘满、数据库权限/连接问题、异常中断或数据库结构被手工改动 | 先看完整日志与磁盘余量；保留现场与备份；不要反复强制启动；必要时用 `scripts/restore.sh` 恢复备份后再排查（先 dry-run） |
+| 忘记/更换了 `CREDENTIALS_ENCRYPTION_KEY` | 账号令牌、SMTP/支付/存储凭据、邮件队列正文无法解密；表现为账号批量异常、设置显示已配置但测试失败 | **恢复原密钥**（从 `.env` 备份/密码管理器）；若彻底丢失只能重新导入账号并重新填写各集成凭据，历史加密邮件正文无法恢复 |
+| 忘记管理员密码 | 无法登录管理后台 | 临时把 `.env` 的 `ADMIN_API_KEY_ENABLED=true` → `./deploy.sh`（或 `docker compose up -d app`）→ 用机器密钥创建新的管理员账号并登录 → 改回 `false` 重建；紧急时不要长期开启机器密钥 |
+| 迁移版本异常（当前镜像 v66 对应迁移版本 66） | 新镜像迁移未执行（`AUTO_MIGRATE=false`）或启动失败 | 确认 `AUTO_MIGRATE=true` 并重建应用（env 变更需 `docker compose up -d app`，外部数据库加 `--no-deps`；或直接 `./deploy.sh`）；首次安装/升级不要关闭自动迁移；版本以 `goose_db_version` 与启动日志为准 |
+| `./deploy.sh` 报"检测到已有数据目录…但缺少 .env"或"检测到已有数据目录…但 .env 中仍有空/占位密钥" | `data/postgres` 或 `data/objects` 非空（已有部署的数据），但 `.env` 丢失或还是模板占位值；脚本为防止误生成新密钥破坏已有数据而中止 | 恢复原 `.env` 备份（`POSTGRES_PASSWORD` 必须与已有数据库一致、`CREDENTIALS_ENCRYPTION_KEY` 必须与加密数据一致）后重试；**不要**为绕过检查而重新生成密钥。若确认要全新安装并丢弃旧数据，先备份再把 `data/` 改名/清空（如 `mv data data.bak-$(date +%Y%m%d-%H%M%S)`）；或使用独立部署目录/项目 |
+| 数据库/迁移回滚 | 应用不自动执行降级迁移 | 升级前先备份；回滚镜像前先 `./deploy.sh --backup`/`scripts/backup.sh`；需要回滚数据时用 `scripts/restore.sh`（先 dry-run），见[升级与回滚](./upgrade.md) |
+
+> **不要删除 `data/` 目录**（`data/postgres`、`data/objects`）来"解决"数据库或密钥问题；它们就是数据库与对象数据，删除后不可恢复。`docker compose down -v` 不会删除绑定数据目录，但旧命名卷部署执行 `down -v` 会删除旧命名卷（旧栈切勿误用）；不要用 `docker volume rm` 删除旧栈旧卷。也不要修改 `POSTGRES_PASSWORD` 后只重启不更新数据库角色密码。
+
+### 3.8 端口、反代与容器平台
+
+| 现象 | 可能原因 | 处理 |
+|---|---|---|
+| 本机 `curl 127.0.0.1:8002/healthz` 正常，但域名打不开/502 | 反代 upstream 地址/端口不对；反代未运行；证书/域名问题 | 检查 Caddy/Nginx 配置与日志；`docker compose ps` 确认端口映射；确认 `APP_PORT` 与反代一致 |
+| 外部访问超时/拒绝 | 只绑定了 `127.0.0.1`（默认，正确做法）；服务器防火墙/安全组未放行 80/443；直接访问 `8002` | 防火墙只放行 `22`、`80`、`443`（SSH 按需）；不要为图省事把 `8002` 暴露公网；云服务器还需检查安全组 |
+| 反代层出现 `413`/`504`/`502` | 见 §3.3（请求体/读超时）；`502` 多为 app 未运行、端口错误或反代到错误主机 | 先 `curl` 本机 `/healthz`，再看反代错误日志与 `docker compose logs app` |
+| `docker compose up` 报环境变量缺失/校验失败 | `.env` 中 `POSTGRES_PASSWORD`、`ADMIN_API_KEY`、`CREDENTIALS_ENCRYPTION_KEY` 为空（Compose `:?` 校验）；或 `ADMIN_API_KEY` 少于 16 字符（`deploy.sh` 会拒绝） | 运行 `./deploy.sh` 自动补全（已有真实密钥不会覆盖）；或手动按 `.env.example` 填写；不要用弱默认值 |
+| `docker compose ps` 显示 app 反复重启 | 启动失败：密钥/DB/迁移/端口冲突/只读文件系统写入失败/watchtower 更新循环；或在 ARM64 主机上运行 `exec format error`（当前镜像仅 `linux/amd64`） | `docker compose logs --tail=200 app` 找首个致命错误；检查 `.env`、DB、`data/objects` 的属主/权限（app 仅可写 `/app/data/objects`，容器根文件系统只读）；暂关 watchtower：`.env` 清空 `COMPOSE_PROFILES` 后执行 `docker compose --profile watchtower rm -sf watchtower`；查看 `docker inspect` 退出码；ARM64 需改用 x86_64 主机 |
+| 启动报端口占用/容器或网络冲突 | 同一主机上已有使用相同端口或相同 Compose 项目名的部署 | 停旧部署（`docker compose down`），或为新部署目录设置不同 `APP_PORT` 与 `COMPOSE_PROJECT_NAME`；数据目录已按部署目录隔离（见 §3.11） |
+| 修改 `.env` 后不生效 | 只执行了 `docker compose restart`（不会重读环境变量） | 用 `./deploy.sh` 或 `docker compose up -d app`（外部数据库用 `--no-deps`）重建容器；数据库里的"重启后生效"设置才用 `docker compose restart app` |
+| 改了设置但页面行为没变 | "重启后生效"字段尚未重启；改的是已废弃的旧环境变量；或改了未保存 | 保存后按需重启；旧产品 env 不会被读取，统一在管理后台配置 |
+
+### 3.9 磁盘、镜像清理与备份恢复
+
+| 现象 | 可能原因 | 处理 |
+|---|---|---|
+| 磁盘满/镜像拉取失败/数据库写入失败 | Docker 镜像与日志、备份、`data/objects`、`data/postgres`、DB WAL、生成图片累积 | `df -h`、`docker system df`、`du -sh data/postgres data/objects`；清理悬空镜像 `docker image prune -f`；清理旧备份（`backups/` 保留策略默认 14 天；也可手动删除旧目录）；确认日志轮转（10MB×3）；**不要删除 `data/`、`data/postgres`、`data/objects` 或 `backups/`（旧命名卷部署也不要删旧卷）**；不要 `docker system prune -a --volumes` |
+| 升级后磁盘增长 | 旧版本镜像/标签累积（`docker image prune` 只清悬空镜像） | 保留一个可回滚的固定 tag 镜像，其余按需清理；生产不建议开启 watchtower 自动更新 |
+| 备份失败 | 缺少 `python3` 或 `tar`；`docker compose`/`docker` 不可用；`BACKUP_DIR`/`DATA_DIR` 不可写或路径不对、空间不足；S3/R2 场景未加 `--no-objects`；`data/objects` 不存在/为空/不可读（权限不足）；外部数据库未配 `PROD_DATABASE_URL`；或已有备份/恢复任务持锁（`backups/.lock`） | 安装 `python3`、`tar`（`./deploy.sh --backup`、`scripts/backup.sh`、`scripts/restore.sh` 都需要）；确认 `DATA_DIR`（默认 `./data`）、`BACKUP_DIR` 与磁盘；建议以 root 运行；S3/R2 用 `--no-objects` 并另备桶；外部数据库设置 `PROD_DATABASE_URL`；确认无并发任务后再处理锁；`./deploy.sh --backup` 在备份失败时会中止升级；保留期可用 `--retention-days N` 调整（默认 14 天） |
+| 恢复失败/恢复后数据不对 | 没有先 dry-run；DB 与 `data/objects` 不是同一时间点；S3/R2 只恢复了 DB；`.env`/`CREDENTIALS_ENCRYPTION_KEY` 与备份时不一致；没有停应用/恢复被中断；非 root 运行导致 `data/objects` 属主/解包失败；或拿旧部署 dump 直接喂给 `scripts/restore.sh` | 先 `scripts/restore.sh --backup backups/<UTC>`（默认只校验并打印计划）；再 `scripts/restore.sh --backup backups/<UTC> --apply --yes`（会自动安全备份、停/启 app 并做健康检查）；可用 `--db-only`、`--objects-only`、`--no-objects`、`--no-safety-backup`；恢复目标为 `./data/objects`（支持 `DATA_DIR` 覆盖），会自动清空目录、解包并 `chown -R 10001:101`；本地对象后端需 DB + `data/objects` 同一时间点；S3/R2 需另恢复桶；必须使用同一密钥；建议以 root 运行；失败先看日志、不要盲目重复 `--apply`。旧部署 dump 请手动 `pg_restore`（`scripts/restore.sh` 只接受本仓库 `scripts/backup.sh` 的 manifest 备份；旧版 manifest 的旧命名卷记录仍可识别） |
+| 备份文件里找不到 `.env`/密钥 | 设计如此：备份脚本不包含 `.env`、`CREDENTIALS_ENCRYPTION_KEY`、`ADMIN_API_KEY`；整目录归档才包含它们 | 单独安全保存 `.env`/密钥；备份清单会提醒；丢失密钥后加密数据不可恢复；整目录归档需限制权限/加密保管 |
+
+备份/恢复脚本行为：默认 `BACKUP_DIR=./backups`、数据目录 `DATA_DIR=./data`（对象目录 `DATA_DIR/objects`）、保留 14 天；`objects.tgz` 在宿主机用 `tar` 打包 `./data/objects`；先写临时目录校验后原子落盘；同一备份目录加锁（`backups/.lock`）防止并发备份/恢复；脚本 `umask 077`、建议以 root 运行。完整命令与选项详见[备份与恢复](./backup.md)；升级与回滚见[升级与回滚](./upgrade.md)；整目录迁移见 §3.11。
+
+### 3.10 管理员登录与机器密钥
+
+- 首个管理员用 `.env` 中的 `ADMIN_API_KEY`（请求头 `X-Admin-Key`）创建；确认登录正常后建议设 `ADMIN_API_KEY_ENABLED=false`，`/api/admin` 只接受管理员登录会话，机器密钥返回 401（这是预期行为）。
+- 不打印密钥，检查机器密钥配置与是否生效：
+
+```bash
+grep '^ADMIN_API_KEY_ENABLED=' .env
+docker compose exec app printenv ADMIN_API_KEY_ENABLED 2>/dev/null || true
+ADMIN_API_KEY=$(grep '^ADMIN_API_KEY=' .env | cut -d= -f2-)
+curl -sS -o /dev/null -w '%{http_code}\n' \
+  -H "X-Admin-Key: $ADMIN_API_KEY" \
+  "http://127.0.0.1:8002/api/admin/users?page=1&page_size=1"
+```
+
+  返回 `200` 表示机器密钥生效；`401` 表示已关闭或密钥不匹配；`403` 表示非管理员权限。`ADMIN_API_KEY_ENABLED=false` 时，请改用管理员登录会话访问管理接口。
+- **临时开启/关闭**：编辑 `.env` → `./deploy.sh`（或 `docker compose up -d app`；外部数据库用 `docker compose up -d --no-deps app`）重建容器 → 验证后再改回。`docker compose restart app` 不会重新读取 `.env`。`ADMIN_API_KEY` 少于 16 个字符或为空时，Compose 会拒绝启动（`./deploy.sh` 会自动补全缺失/占位值，但不会覆盖已有真实密钥）。
+- **忘记管理员密码**：临时开启机器密钥 → 重建容器 → 用 `X-Admin-Key` 创建新的管理员账号（或临时管理员）并登录 → 改回 `ADMIN_API_KEY_ENABLED=false` 重建。不要长期开启机器密钥；不要把 `ADMIN_API_KEY` 写进脚本/工单/截图。
+- **401/403/429**：401 常见于会话过期（`SESSION_TTL` 默认 168h）、机器密钥关闭或令牌错误 → 重新登录；403 常见于普通用户访问管理接口；429 为登录失败/注册等限流（默认登录失败每邮箱 15 分钟 10 次、每 IP 50 次，可在 `/admin/registration` 调整），等待窗口后重试，并确认反代正确传递 `X-Forwarded-For`。
+
+### 3.11 整目录迁移与数据目录
+
+本部署不使用 Docker 命名卷，数据（`./data/postgres`、`./data/objects`）、配置（`.env`）与备份（`backups/`）都在部署目录内，停止服务后可整目录打包迁移。完整命令与注意见[升级与回滚 §整目录迁移](./upgrade.md#整目录迁移)，要点：
+
+- **先停服务**：`docker compose down`（只移除容器/网络，`./data` 保留；不要加 `-v`）；运行中打包 `data/postgres` 可能得到不一致的数据库副本。
+- **以 root 打包/解包**：`tar -czpf` 保留属主（`data/postgres` 如 `70:0`，`data/objects` 为 `10001:101`）；新主机 `tar -xzpf` 后运行 `./deploy.sh`。非 root 打包/解包导致属主变化时，启动前执行 `chown -R 10001:101 data/objects`（`./deploy.sh` 也会修正；`data/postgres` 由 Postgres 启动时修正）。
+- **归档安全**：归档含 `.env`（数据库密码、`ADMIN_API_KEY`、`CREDENTIALS_ENCRYPTION_KEY`）与完整业务数据；限制权限（如 `chmod 600`）、加密保管，迁移后清理临时副本与旧归档。
+- **端口/项目/路径**：`.env` 随目录带走（含 `APP_PORT`、`APP_BIND_IP`、`CODEX_WEB_UI_TAG`、`HSTS_MAX_AGE`）；新主机端口不同请先改 `.env`；同机迁移先停旧目录容器，或使用不同 `APP_PORT` 与 `COMPOSE_PROJECT_NAME`；目标主机需安装 Docker/Compose v2。
+- **旧命名卷部署不适用**：私有 `docker-compose.prod.yml` 的 `codex-web-ui-prod_*` 或本仓库早期 `codex-web-ui_postgres_data`/`codex-web-ui_object_data` 的数据不在部署目录内，需先导出到 `./data/` 或 `pg_dump`/`pg_restore`，见[升级与回滚 §从自建部署迁移](./upgrade.md#从自建部署迁移)。
+- **验证**：启动后检查 `/healthz`、管理员登录、账号可解密、`/admin/gateway` 真实聊天确认可用、附件/图片（`data/objects`）、邮件/支付（如启用）。
+
+## 4. 明确不要做
+
+- **不要更换 `CREDENTIALS_ENCRYPTION_KEY`**（已有账号/凭据/SMTP/支付/存储配置/邮件队列后）；不要删除 `.env`，也不要在已有数据目录上重新生成密钥。
+- **不要删除 `data/` 或 `.env`**（包括 `data/postgres`、`data/objects` 与 `backups/`）；不要为了"重来"清空数据目录。旧命名卷部署不要执行 `docker compose down -v` 或 `docker volume rm`；不要使用 `docker system prune --volumes`。`docker compose down -v` 不会删除当前绑定数据目录，但旧命名卷部署执行它会删除旧命名卷。
+- **不要把 `8002` 明文暴露到公网**；不要在没有 HTTPS 时设置 `HSTS_MAX_AGE`；不要用 `APP_ENV=test` 或测试覆盖变量绕过生产配置。
+- **不要通过重启容器"修复"零可用账号/接入点不可用或上游请求失败/数据库异常**：重启不能恢复账号、不能恢复接入点可用性，还会打断进行中的生成与审批。
+- **不要在未备份时升级/回滚数据库**；不要跳过恢复前的 dry-run；不要混用不同时间点的 DB 与 `data/objects`。
+- **不要粘贴密钥/凭据/完整 `.env`** 到工单、聊天、截图或日志；排障命令只读取 `ADMIN_API_KEY_ENABLED` 等非敏感项，验证机器密钥时不要在命令行回显密钥。
+- **不要在管理后台之外直接改数据库设置**（除官方脚本/文档明确的应急步骤）；不要用旧环境变量覆盖产品设置。
+- **不要在排查时使用 `--force` 升级或启用 watchtower 自动更新**，除非已确认可以接受中断进行中的生成。

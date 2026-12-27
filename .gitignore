@@ -1,0 +1,12 @@
+# 本地部署密钥与数据（绝不提交）
+.env
+.env.*
+!.env.example
+backups/
+*.bak
+*.dump
+*.tgz
+data/
+logs/
+*.log
+.DS_Store

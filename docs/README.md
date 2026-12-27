@@ -1,0 +1,21 @@
+# Codex Web UI 部署文档
+
+面向部署与运维的完整手册。只想快速跑起来的话，先看[部署仓库 README](../README.md)。
+
+## 安装与升级
+
+- [安装指南](./install/README.md) —— 前置条件、系统准备、一键/手动安装、首个管理员、反向代理与 HTTPS、防火墙、常用命令、升级概览
+- [升级与回滚](./config/upgrade.md) —— 升级前备份、安全等待、固定版本 tag、回滚限制、可选 watchtower/cron、整目录打包迁移、从自建/命名卷部署迁移
+- [CHANGELOG](../CHANGELOG.md) —— 影响部署步骤、配置项与升级操作的版本变更
+
+## 配置
+
+- [部署配置](./config/README.md) —— `.env` 环境变量全表、密钥生成/约束、外部 PostgreSQL、镜像 tag、`./data` 数据目录、健康与可观测、安全边界
+- [管理后台配置指南](./config/admin.md) —— 首次配置顺序、17 个管理页逐项说明、默认值、最小上线清单与安全建议
+- [上游接入点指南（XYHELPER 接入点）](./config/upstream.md) —— 获取/配置 XYHELPER 接入点（`/admin/gateway`）、Codex 账号导入与健康、常见症状
+- [备份与恢复](./config/backup.md) —— 必须备份的内容、脚本与手动命令、恢复演练、S3/R2、密钥与迁移
+- [故障排查](./config/troubleshooting.md) —— 健康/指标/日志语义、常见错误对照、诊断命令与不要做的事
+
+## 预览
+
+- [界面预览](./preview/README.md) —— 登录/注册/对话与管理后台截图
