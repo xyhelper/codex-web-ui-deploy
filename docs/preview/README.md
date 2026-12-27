@@ -230,6 +230,14 @@ v74 新增管理页导航「站点信息」→ **`/admin/site`**：管理员可�
 
 > 字段/限制/校验、展示位置、缓存/revision、邮件 `{{site_name}}` 优先级、回滚 v73 与故障排查见 [管理后台配置指南 §站点信息](../config/admin.md#站点信息adminsite) 与 [故障排查 §3.17](../config/troubleshooting.md#317-站点信息与品牌v74)。
 
+### 官方新版 Codex 图片生成（v75）
+
+v75 新增官方新版 Codex 客户端图片链路（本地 `image_gen.imagegen` + Images API），**无新增管理页面、无新增界面截图**（本页图片数量不变，`docs/images/` 仍为 40 张）；既有管理页仅有小幅增量，外观与现有页面一致：
+
+- **`/admin/images`（图片生成）**：策略列表自动出现隐藏图片模型 **`gpt-image-2`**（`/v1/models` 不展示、聊天不可选）；策略仍按 **用户 > 模型 > 全局 > 系统默认** 配置，页面布局与既有图片生成策略一致。
+- **`/admin/accounts`（Codex 账号 → 远程账号弹窗）**：新增 **「支持 Images API（/v1/images）」** 开关（英文 `Support Images API (/v1/images)`；新建默认关闭、编辑回填），说明：仅对已实现 Images API 且返回有效 XYProxy Trust 证明的远程对端启用（如经允许的网关）；启用后所有图片只走已标记远程账号、不再走本地 Codex；取消全部标记恢复本地；验证接入点仍只测试 Responses；修改开关不重置验证。开启后远程账号列表显示 **「支持图片接口」** 徽标（英文 `Images API enabled`；悬停说明该账号承接图片请求、需有效 XYProxy Trust 证明；未标记远程账号不参与图片调度）。**不提供单独的图片上游配置页/新环境变量**；图片上游选择由远程账号标记决定（有任一标记 → 只走已标记远程账号、无可用 503 `当前没有可用的远程图片上游` 不回退本地；证明无效 502 `图片上游响应校验失败`；无标记 → 本地 Codex + CHATPROXY，无本地账号/CHATPROXY 时 503 `当前没有可用的本地 Codex 图片上游`）。
+- 官方客户端需在 Codex provider 配置本部署 `base_url`、用户 API Key、`x-openai-actor-authorization` 头与 `image_generation` 功能；图片由官方客户端本地保存，应用不保存图片/不在聊天历史展示（无新增图片库/历史界面）；请求校验/计费/错误/远程开关/部署与回滚顺序见 [README 官方新版 Codex 图片生成](../../README.md#官方新版-codex-图片生成v75)、[远程账号图片开关](../../README.md#远程账号图片开关v75) 与[故障排查 §3.18](../config/troubleshooting.md#318-官方新版-codex-图片生成images-apiv75)。真实官方客户端/账号及受支持网关/对端联调以发布记录为准，不声称已完成真实官方 smoke。
+
 ## 其他页面
 
 - 套餐与订单 `/admin/plans`、支付设置 `/admin/payments`、充值卡 `/admin/cards`

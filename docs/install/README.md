@@ -107,7 +107,7 @@ docker compose ps
 docker compose logs --tail=50 app
 ```
 
-首次启动会自动执行数据库迁移（当前镜像 **v74** 对应迁移 **74**；v67 新增远程上游账号，v68 将远程上游权限改为用户级并迁移旧按 Key 权限，v69 新增用户级「远程上游不使用套餐/订阅」，v70 新增 Share 对接表/列，v71 新增更新检查设置，v72 新增远程账号文件接口开关，v73 新增 Cloudflare Email Service 发信设置，v74 新增站点信息/品牌设置；无新增应用环境变量，仅可选 bootstrap `UPDATE_CHECK_SOURCE` 与 `CLOUDFLARE_EMAIL_API_BASE`），并创建 `./data/postgres` 与 `./data/objects`。可检查：
+首次启动会自动执行数据库迁移（当前镜像 **v75** 对应迁移 **75**；v67 新增远程上游账号，v68 将远程上游权限改为用户级并迁移旧按 Key 权限，v69 新增用户级「远程上游不使用套餐/订阅」，v70 新增 Share 对接表/列，v71 新增更新检查设置，v72 新增远程账号文件接口开关，v73 新增 Cloudflare Email Service 发信设置，v74 新增站点信息/品牌设置，v75 新增隐藏图片模型 `gpt-image-2` 与远程账号「支持 Images API」标记；无新增应用环境变量，仅可选 bootstrap `UPDATE_CHECK_SOURCE` 与 `CLOUDFLARE_EMAIL_API_BASE`），并创建 `./data/postgres` 与 `./data/objects`。可检查：
 
 ```bash
 ls -ld data data/postgres data/objects
@@ -179,7 +179,7 @@ server {
     ssl_certificate_key /etc/ssl/app/privkey.pem;
 
     # 附件/听写/上传需求；应用服务端请求体上限约 40MiB
-    client_max_body_size 40m;
+    client_max_body_size 64m;  # 附件/官方 Images API（上限 64 MiB）
 
     location / {
         proxy_pass http://127.0.0.1:8002;
@@ -216,7 +216,7 @@ HSTS_MAX_AGE=31536000
 - 前端与 API **必须同源**；应用不发送 CORS 头。不要尝试把前端放到其他域名。
 - 反代必须保留 `Host`、`X-Forwarded-For`、`X-Forwarded-Proto`；不要改写 `/api/*`、`/v1/*` 路径。
 - 上游接入点请直接使用 xyhelper 官方提供的 **XYHELPER 接入点**地址；本部署不支持把其他代理、自建反代或第三方中转作为接入点，详见 [上游接入点指南](../config/upstream.md)。
-- 上传失败/413：检查反代 `client_max_body_size`（建议 ≥40m）和超时。
+- 上传失败/413：检查反代 `client_max_body_size`（附件建议 ≥40m；官方 Images API 请求/响应上限 64 MiB，图片相关/全局建议 ≥64m）和超时；官方新版 Codex 图片生成（v75）的 `/v1/images/generations|edits`（及根别名 `/images/...`）上游超时 300 秒，反代读/写超时需 ≥300s（Caddy `read_timeout/write_timeout 300s`；Nginx `proxy_read_timeout/proxy_send_timeout 300s`），否则会先收到反代 413/504。
 - 语音听写依赖浏览器麦克风，必须 HTTPS 安全上下文。
 - 邮件中的验证/重置/审核链接来自 `/admin/email` 的 `public_base_url`，请填正式 HTTPS 域名。
 
@@ -230,7 +230,7 @@ HSTS_MAX_AGE=31536000
 4. `/admin/accounts` 至少一个可用账号（本机 Codex 或已验证的远程上游账号）；
 5. `/admin/users` 创建用户/额度（或开启注册前先在 `/admin/email` 配好发信服务：默认 SMTP，v73 可选 Cloudflare Email Service）；
 6. 备份 `.env`（尤其 `CREDENTIALS_ENCRYPTION_KEY`）与 `data/`（DB 与 `data/objects`），或停止服务后整目录打包；
-7. 验证：登录 → 聊天 → 用量/额度 → 上传附件 → 管理员告警/日志；可选打开 `/admin/about`「版本与更新」确认版本/迁移版本 74 与检查状态；链式远程上游可在 `/admin/accounts` 核对远程账号「支持文件接口（/v1/files）」开关/「不支持文件接口」徽标与文件/附件行为；邮件可在 `/admin/email` 核对发信服务提供商/配置与测试连接/发送测试邮件；站点品牌可在 `/admin/site` 核对/自定义并在登录页/聊天侧栏/管理后台/公开分享查看。
+7. 验证：登录 → 聊天 → 用量/额度 → 上传附件 → 管理员告警/日志；可选打开 `/admin/about`「版本与更新」确认版本/迁移版本 75 与检查状态；如使用官方新版 Codex 图片生成，核对 `/admin/images` 隐藏 `gpt-image-2`、`/admin/accounts` 远程图片开关/徽标与本地或已标记远程图片路径（真实官方客户端联调以发布记录为准）；链式远程上游可在 `/admin/accounts` 核对远程账号「支持文件接口（/v1/files）」开关/「不支持文件接口」徽标与文件/附件行为；邮件可在 `/admin/email` 核对发信服务提供商/配置与测试连接/发送测试邮件；站点品牌可在 `/admin/site` 核对/自定义并在登录页/聊天侧栏/管理后台/公开分享查看。
 
 **链式远程上游（可选，v67 起；v68 用户级权限；v69 套餐计费选项；v72 文件接口开关）**：如需把另一套 Codex Web UI 实例作为远程上游账号（A→B→C…，最多 8 跳 Codex Web UI 远程转发；不要配置循环）：先将下游升级到 **v69+** → 各下游管理员在 **`/admin/users`** 为专用 peer 用户开启「允许作为远程上游」（该用户已有和未来新建的全部 API Key 继承；`/admin/api-keys` 只读展示；轮换 Key 无需重开；不要与管理员/普通用户共用）；如需 peer 请求只扣余额、不消耗套餐/订阅，同时开启 **「远程上游不使用套餐/订阅」**（仅 peer 请求生效；钱包余额不足会 402；请准备并监控钱包余额）→ 自下而上在 B 添加/验证 C、在 A 添加/验证 B → A 发起真实聊天确认（开启该选项的跳应看到钱包扣费且套餐用量不变）。无新增环境变量，迁移 69 自动执行；v67→v68 升级会把旧按 Key 权限合并到所属用户，升级后请在 `/admin/users` 复核；v68→v69 仅新增默认关闭的计费选项；**v72（A 需 v72+）** 可在 `/admin/accounts` 按对端/端到端文件支持情况设置远程账号 **「支持文件接口（/v1/files）」** 开关（默认开启；关闭后该账号不参与文件/附件/pin，普通聊天/图片/联网/工具/MCP 不受影响；本机 Codex 始终支持；修改开关不重置验证；链式每跳独立；其他能力无开关、默认按上游支持处理；迁移 72 自动执行，B/C 无需为该开关升级）。A 的 `/admin/gateway` 只服务本机 Codex 账号，纯远程/链式可保持未配置，链末端必须连接 XYHELPER 接入点。循环/超限会在 8 跳内被拒绝或在末端终止，不要依赖环；详见[上游接入点指南 §4](../config/upstream.md#4-远程-codex-web-ui-上游账号链式v67)与[§4.5 文件接口开关](../config/upstream.md#45-文件接口开关v72)。
 
@@ -240,7 +240,9 @@ HSTS_MAX_AGE=31536000
 
 **站点信息与品牌（可选，v74）**：`/admin/site` 可设置站点名称/短名称/描述、LOGO（亮/暗，PNG/JPEG/WebP ≤1 MiB）、Favicon（PNG/ICO ≤256 KiB）、页脚文本与最多 5 条链接；保存/上传后登录/注册、公开分享、聊天侧栏、管理后台、浏览器标题/favicon/页脚生效，并影响邮件 `{{site_name}}`（优先级：站点名称→邮件发件人名称→`Codex Web UI`；发件人显示名仍取邮件「发件人名称」）；「恢复默认并清除资源」清空自定义页脚/资源；默认 `Codex Web UI`/`Codex`/内置图标/默认 favicon/空页脚；升级时站点名称优先继承现有邮件发件人名称；无新增环境变量，品牌资产存数据库并随数据库备份；回滚 v73 后品牌/页脚不显示、邮件站名回退发件人名称；详见[故障排查 §3.17](../config/troubleshooting.md#317-站点信息与品牌v74)。
 
-**版本与更新（默认开启，v71）**：安装完成后可通过顶栏版本链接或 `/admin/about`「版本与更新」查看当前镜像版本/提交/构建时间/数据库迁移版本（74）；默认每 6 小时检查公开 GHCR `latest`（只读标签元数据、不下载镜像、不自动升级），有新版本时在管理后台显示横幅/导航提示，可「忽略此版本」或关闭自动检查（手动检查仍可用）。离线/内网可关闭自动检查，不影响使用；测试/自建公开镜像源才需在 `.env` 设 `UPDATE_CHECK_SOURCE`（默认 `https://ghcr.io/xyhelper/codex-web-ui`；格式 `http(s)://host[:port]/<owner>/<repo>`；非 loopback 必须 HTTPS；不可含凭据；不支持需认证的私有 registry；非法值启动失败）。升级仍用 `./deploy.sh --backup`；详见[升级与回滚 §3](../config/upgrade.md#3-版本与更新检查v71)与[管理后台配置指南](../config/admin.md#版本与更新adminabout)。
+**官方新版 Codex 图片生成（可选，v75）**：官方新版 Codex 客户端（本地 `image_gen.imagegen` 工具 + Images API）可经本应用生成/编辑图片，接口为 `/v1/images/generations|edits`（根别名 `/images/...`）；客户端需配置本部署 `base_url`、用户 API Key 与 actor 头（`x-openai-actor-authorization`）并启用 `image_generation` 功能。图片上游默认本地 Codex 账号 + `/admin/gateway` CHATPROXY；也可在 `/admin/accounts` 远程账号弹窗开启「支持 Images API（/v1/images）」（默认关；有任一标记时只走已标记远程账号、不可用 503 `当前没有可用的远程图片上游` 不回退本地、证明无效 502 `图片上游响应校验失败`、取消全部标记恢复本地；对端须实现 Images API 并返回有效 XYProxy Trust 证明；**先部署/升级受支持网关/对端 → 再部署本应用 v75 → 最后标记账号**；回滚网关/对端前先取消全部远程标记或回滚应用）。`/admin/images` 自动列出隐藏 `gpt-image-2` 策略（`/v1/models` 不展示、聊天不可选；本地无账号/CHATPROXY 时 503 `当前没有可用的本地 Codex 图片上游`）；按张计费（沿用 `/admin/settings` 图片价格，默认 `$0.05`/张）、不保存图片/不展示历史、不自动重试/不换号/300 秒超时、仅 JSON（≤64 MiB）；无需新增环境变量/管理页；真实官方客户端/账号及受支持网关/对端联调以发布记录为准；详见[故障排查 §3.18](../config/troubleshooting.md#318-官方新版-codex-图片生成images-apiv75)。
+
+**版本与更新（默认开启，v71）**：安装完成后可通过顶栏版本链接或 `/admin/about`「版本与更新」查看当前镜像版本/提交/构建时间/数据库迁移版本（75）；默认每 6 小时检查公开 GHCR `latest`（只读标签元数据、不下载镜像、不自动升级），有新版本时在管理后台显示横幅/导航提示，可「忽略此版本」或关闭自动检查（手动检查仍可用）。离线/内网可关闭自动检查，不影响使用；测试/自建公开镜像源才需在 `.env` 设 `UPDATE_CHECK_SOURCE`（默认 `https://ghcr.io/xyhelper/codex-web-ui`；格式 `http(s)://host[:port]/<owner>/<repo>`；非 loopback 必须 HTTPS；不可含凭据；不支持需认证的私有 registry；非法值启动失败）。升级仍用 `./deploy.sh --backup`；详见[升级与回滚 §3](../config/upgrade.md#3-版本与更新检查v71)与[管理后台配置指南](../config/admin.md#版本与更新adminabout)。
 
 ## 7. 常用管理命令
 
