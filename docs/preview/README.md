@@ -214,6 +214,22 @@ v73 起 `/admin/email`「发信服务」（原「SMTP」）新增**服务提供�
 
 > Cloudflare 前置（域名 onboard、Token `Email Sending: Edit`、免费套餐 Verified Destination Addresses、限制）、错误码表、Outbox 自动/非自动重试与手动重试、SMTP 替代路径、`CLOUDFLARE_EMAIL_API_BASE` 与 v72 回滚见 [故障排查 §3.16](../config/troubleshooting.md#316-cloudflare-email-service-发信v73) 与 [管理后台配置指南](../config/admin.md#邮件与通知adminemail)。
 
+### 站点信息与品牌（v74）
+
+v74 新增管理页导航「站点信息」→ **`/admin/site`**：管理员可自定义站点名称/短名称/描述、LOGO（亮/暗）、Favicon、页脚文本与最多 5 条链接，并在「预览」查看效果；保存文本/链接与上传/移除资源即时生效（当前管理标签页立即刷新，其他已打开页面刷新/重新进入后生效；资源 URL 按 revision 缓存破坏）。默认保持 `Codex Web UI`/`Codex`/内置图标/默认 favicon/空页脚；升级时站点名称默认继承现有邮件发件人名称。品牌展示覆盖登录/注册/验证/找回、公开只读分享、聊天侧栏（配置页脚时）、管理后台顶栏/底部、404/403、浏览器标题/favicon/meta，并影响邮件 `{{site_name}}`（优先级：站点名称→邮件发件人名称→`Codex Web UI`；发件人显示名仍取邮件「发件人名称」）。LOGO/深色 LOGO 支持 PNG/JPEG/WebP ≤1 MiB、Favicon 支持 PNG/ICO ≤256 KiB，拒绝 SVG/空/错误类型/超限；文本纯文本转义、页脚链接白名单；品牌资产存数据库并随数据库备份；无新增环境变量。以下截图来自测试环境（**英文界面**；测试品牌 `Atlas Labs`/短名 `Atlas`、测试描述 `Independent workspace for E2E checks`、页脚/链接与 **E2E 内联生成的测试 LOGO/Favicon 图片**（`AL` 徽标），仅测试数据，不含真实凭据）。
+
+> 英文标签对应：`Site`=「站点信息」、`Basics`=「基本资料」、`Site name`=「站点名称」、`Short name`=「站点短名称」、`Site description`=「站点描述」、`Brand assets`=「品牌资源」、`Light theme logo`=「亮色主题 Logo」、`Dark theme logo`=「深色主题 Logo」、`Upload logo`/`Upload dark logo`/`Upload favicon`=「上传 Logo / 上传深色 Logo / 上传 Favicon」、`Remove …`=「移除 …」、`Footer`=「页脚」、`Footer text`=「页脚文本」、`Footer links`=「页脚链接」、`Add link`=「添加链接」、`Preview`=「预览」、`Brand preview`/`Footer preview`=「品牌预览/页脚预览」、`Save site settings`=「保存站点信息」、`Reset to defaults and clear assets`=「恢复默认并清除资源」。
+
+**`/admin/site`「Site / 站点信息」：顶部为自定义品牌（`AL Atlas Labs`）与 `Reset to defaults and clear assets` / `Save site settings`；`Basics` 显示站点名称 `Atlas Labs`、短名称 `Atlas`、站点描述；`Brand assets` 显示亮色/深色主题 Logo 预览（均已配置，可替换/移除）与 Favicon（未配置，使用默认 `/favicon.svg`，可上传）；`Footer` 与 `Preview` 位于页面下方（截图未含）**
+
+![站点信息管理](../images/admin-site.png)
+
+**登录页自定义品牌：自定义 Logo（`AL`）、站点名称 `Atlas Labs`（`Sign in to Atlas Labs`）、站点描述 `Independent workspace for E2E checks` 与自定义页脚 `Atlas Labs · E2E footer` / `Second line` 与链接 `Documentation`（外链，新窗口 `noopener noreferrer`）、`Pricing`（站内路径）、`Support`（`mailto:`）；测试品牌与生成的测试 Logo；浏览器标题/favicon 同由品牌配置生成（截图未含浏览器 chrome）**
+
+![登录页品牌](../images/login-branding.png)
+
+> 字段/限制/校验、展示位置、缓存/revision、邮件 `{{site_name}}` 优先级、回滚 v73 与故障排查见 [管理后台配置指南 §站点信息](../config/admin.md#站点信息adminsite) 与 [故障排查 §3.17](../config/troubleshooting.md#317-站点信息与品牌v74)。
+
 ## 其他页面
 
 - 套餐与订单 `/admin/plans`、支付设置 `/admin/payments`、充值卡 `/admin/cards`

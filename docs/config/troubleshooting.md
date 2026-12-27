@@ -55,7 +55,7 @@ curl -fsS -H "Authorization: Bearer $METRICS_TOKEN" http://127.0.0.1:8002/metric
 ### 2.4 数据库只读检查（内置 postgres）
 
 ```bash
-# 当前迁移版本（当前镜像（v73）迁移版本为 73；以实际输出为准）
+# 当前迁移版本（当前镜像（v74）迁移版本为 74；以实际输出为准）
 docker compose exec -T postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT max(version_id) FROM goose_db_version WHERE is_applied;"'
 # 账号状态（不输出凭据）
 docker compose exec -T postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT id, status, schedulable, cooldown_until FROM codex_accounts WHERE deleted_at IS NULL ORDER BY id;"'
@@ -125,6 +125,7 @@ docker compose exec app sh -c 'wget -T 3 -S -O /dev/null http://host.docker.inte
 | 保存注册设置失败："请先在邮件设置中启用邮件服务" | 邮件服务未启用 | 先在 `/admin/email` 选择并配置发信服务（默认 SMTP，或 v73 的 Cloudflare Email Service；当前提供商配置完整）、保存并启用邮件服务，再开启注册/验证码登录/管理员通知 |
 | 注册/验证/重置提示"邮箱服务暂不可用，请稍后重试" | 邮件服务未启用，或当前发信服务（SMTP/Cloudflare）不可用/配置不完整 | `/admin/email` 检查启用状态、发信服务提供商与配置（SMTP 或 Cloudflare Account ID/Token/发件人），并按当前提供商「测试连接/发送测试邮件」；Cloudflare 错误见 §3.16 |
 | 测试连接/发送测试邮件失败（SMTP 模式） | SMTP 主机/端口/加密方式不匹配（587 STARTTLS、465 TLS、25 none）；用户名与密码必须成对；密码错误/需应用专用密码；服务器封禁出站 25/465/587；TLS 证书问题；Cloudflare SMTP 替代路径需 `smtp.mx.cloudflare.net`+`465`+`tls`+`api_token`/API Token（不支持 587/STARTTLS） | 对照邮件服务商文档核对；先测试连接再发送测试邮件；公网不要用 `none`；检查服务器出站防火墙；Cloudflare REST 模式错误见 §3.16；本部署不包含邮件服务，外部 SMTP 需你自行验证 |
+| 邮件里的站点名称不对/与发件人名称不一致（v74） | 模板 `{{site_name}}` 优先级为**站点名称（`/admin/site`）→ 邮件「发件人名称」→ `Codex Web UI`**；`发件人名称`仅作为发件人显示名；升级 v74 时站点名称默认继承升级时的发件人名称，之后修改站点名称不会再自动跟随发件人名称（反之亦然）；已入队邮件按入队时渲染内容发出 | 到 `/admin/site` 确认站点名称、到 `/admin/email` 确认「发件人名称」；先「发送测试邮件」核对主题/正文 `{{site_name}}` 与发件人显示名；修改后新渲染/新入队邮件生效，已入队邮件按原内容发出；详见 §3.17 |
 | 用户收不到验证/重置邮件 | SMTP 丢弃/进垃圾箱；发件域未配 SPF/DKIM/DMARC；`站点公开地址` 不是正式 HTTPS 导致链接错误；队列失败/暂停 | 看 `/admin/email` 的队列状态与错误；配置 SPF/DKIM/DMARC；把发件人加入测试白名单；确认 `public_base_url` 正确 |
 | 队列积压/失败 | 发信服务长时间不可用、发送限速、邮件服务被关闭；v73 Cloudflare 的可重试错误（409/10206、429/10004、500/502/503、网络/超时）会退避重试，不可重试错误（400/401/403/404、永久退信/抑制、配置/Token 不可解密）会直接 failed | 修复当前发信服务（SMTP 或 Cloudflare）后保存；在队列中手动重试；`SELECT status, count(*) FROM email_outbox GROUP BY status;`；Cloudflare 重试分类/错误见 §3.16；必要时调高每分钟发送数/重试次数 |
 | 登录提示"邮箱尚未验证"/"等待管理员审核"/"注册申请未通过审核" | 注册状态未完成 | `/admin/users` 或 `/admin/registration` 的"待处理"中通过/重发验证；必要时让用户重新注册 |
@@ -166,7 +167,7 @@ docker compose exec app sh -c 'wget -T 3 -S -O /dev/null http://host.docker.inte
 | 升级后无法启动，日志含 `apply migrations` 失败 | 迁移失败：磁盘满、数据库权限/连接问题、异常中断或数据库结构被手工改动 | 先看完整日志与磁盘余量；保留现场与备份；不要反复强制启动；必要时用 `scripts/restore.sh` 恢复备份后再排查（先 dry-run） |
 | 忘记/更换了 `CREDENTIALS_ENCRYPTION_KEY` | 账号令牌、远程上游账号保存的对端 API Key、SMTP/支付/存储凭据、邮件队列正文无法解密；表现为账号批量异常、远程账号无法测试/验证、设置显示已配置但测试失败 | **恢复原密钥**（从 `.env` 备份/密码管理器）；若彻底丢失只能重新导入本机账号、重新填写远程账号 Key 与各集成凭据，历史加密邮件正文无法恢复 |
 | 忘记管理员密码 | 无法登录管理后台 | 临时把 `.env` 的 `ADMIN_API_KEY_ENABLED=true` → `./deploy.sh`（或 `docker compose up -d app`）→ 用机器密钥创建新的管理员账号并登录 → 改回 `false` 重建；紧急时不要长期开启机器密钥 |
-| 迁移版本异常（当前镜像 v73 对应迁移版本 73） | 新镜像迁移未执行（`AUTO_MIGRATE=false`）或启动失败 | 确认 `AUTO_MIGRATE=true` 并重建应用（env 变更需 `docker compose up -d app`，外部数据库加 `--no-deps`；或直接 `./deploy.sh`）；首次安装/升级不要关闭自动迁移；版本以 `goose_db_version` 与启动日志为准 |
+| 迁移版本异常（当前镜像 v74 对应迁移版本 74） | 新镜像迁移未执行（`AUTO_MIGRATE=false`）或启动失败 | 确认 `AUTO_MIGRATE=true` 并重建应用（env 变更需 `docker compose up -d app`，外部数据库加 `--no-deps`；或直接 `./deploy.sh`）；首次安装/升级不要关闭自动迁移；版本以 `goose_db_version` 与启动日志为准 |
 | `./deploy.sh` 报"检测到已有数据目录…但缺少 .env"或"检测到已有数据目录…但 .env 中仍有空/占位密钥" | `data/postgres` 或 `data/objects` 非空（已有部署的数据），但 `.env` 丢失或还是模板占位值；脚本为防止误生成新密钥破坏已有数据而中止 | 恢复原 `.env` 备份（`POSTGRES_PASSWORD` 必须与已有数据库一致、`CREDENTIALS_ENCRYPTION_KEY` 必须与加密数据一致）后重试；**不要**为绕过检查而重新生成密钥。若确认要全新安装并丢弃旧数据，先备份再把 `data/` 改名/清空（如 `mv data data.bak-$(date +%Y%m%d-%H%M%S)`）；或使用独立部署目录/项目 |
 | 数据库/迁移回滚 | 应用不自动执行降级迁移 | 升级前先备份；回滚镜像前先 `./deploy.sh --backup`/`scripts/backup.sh`；需要回滚数据时用 `scripts/restore.sh`（先 dry-run），见[升级与回滚](./upgrade.md) |
 
@@ -225,7 +226,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' \
 - **归档安全**：归档含 `.env`（数据库密码、`ADMIN_API_KEY`、`CREDENTIALS_ENCRYPTION_KEY`）与完整业务数据；限制权限（如 `chmod 600`）、加密保管，迁移后清理临时副本与旧归档。
 - **端口/项目/路径**：`.env` 随目录带走（含 `APP_PORT`、`APP_BIND_IP`、`CODEX_WEB_UI_TAG`、`HSTS_MAX_AGE`）；新主机端口不同请先改 `.env`；同机迁移先停旧目录容器，或使用不同 `APP_PORT` 与 `COMPOSE_PROJECT_NAME`；目标主机需安装 Docker/Compose v2。
 - **旧命名卷部署不适用**：私有 `docker-compose.prod.yml` 的 `codex-web-ui-prod_*` 或本仓库早期 `codex-web-ui_postgres_data`/`codex-web-ui_object_data` 的数据不在部署目录内，需先导出到 `./data/` 或 `pg_dump`/`pg_restore`，见[升级与回滚 §从自建部署迁移](./upgrade.md#从自建部署迁移)。
-- **验证**：启动后检查 `/healthz`、管理员登录、账号可解密、`/admin/gateway` 真实聊天确认可用、附件/图片（`data/objects`）、邮件/支付（如启用）。如使用远程上游账号：确认 B/C 的 `/admin/users` 远程上游权限（v67→v68 合并后复核）与 v69「远程上游不使用套餐/订阅」设置/钱包余额、远程账号、验证状态与真实聊天正常；迁移后若 B/C 地址变化需在 A 更新并重新验证，链末端仍需连接 XYHELPER 接入点。如使用 Share 对接（v70）：确认 `/admin/share` 配置/APIAUTH 可用/套餐映射/最近同步/绑定进度；已绑定用户邮箱+密码/Share 登录与套餐到期正常；Share 不可达时邮箱+密码/本地功能正常；关停按 [Share 对接指南 §8](./share.md) 执行。 如使用远程上游文件/附件（v72）：确认 A 为 v72+、`/admin/accounts` 中远程账号的「支持文件接口（/v1/files）」开关与「不支持文件接口」徽标符合预期；关闭文件接口后普通聊天正常、带附件请求有本机 Codex 或其他支持账号兜底；已上传文件所属账号被关闭时 pinned 报错、重新开启后原文件映射可继续使用；修改开关未重置验证。如使用版本与更新（v71）：打开 `/admin/about` 确认当前版本/提交/迁移版本（当前 73）与检查状态；离线/内网可关闭自动检查；迁移后首次自动检查失败属正常（不影响功能）。如使用邮件/发信（v73）：确认 `/admin/email` 发信服务提供商（默认 SMTP）/SMTP 配置与启用状态/模板/事件/Outbox 正常；如使用 Cloudflare Email Service（REST）：Account ID/只写 Token（Email Sending: Edit）/发件人已配置、域名 onboard、免费套餐目标地址已验证，先测试连接（仅 Token）再发送测试邮件（真实发信）；`CLOUDFLARE_EMAIL_API_BASE` 通常未设置（如设置须合法并随 `.env` 保留）。
+- **验证**：启动后检查 `/healthz`、管理员登录、账号可解密、`/admin/gateway` 真实聊天确认可用、附件/图片（`data/objects`）、邮件/支付（如启用）。如使用远程上游账号：确认 B/C 的 `/admin/users` 远程上游权限（v67→v68 合并后复核）与 v69「远程上游不使用套餐/订阅」设置/钱包余额、远程账号、验证状态与真实聊天正常；迁移后若 B/C 地址变化需在 A 更新并重新验证，链末端仍需连接 XYHELPER 接入点。如使用 Share 对接（v70）：确认 `/admin/share` 配置/APIAUTH 可用/套餐映射/最近同步/绑定进度；已绑定用户邮箱+密码/Share 登录与套餐到期正常；Share 不可达时邮箱+密码/本地功能正常；关停按 [Share 对接指南 §8](./share.md) 执行。 如使用远程上游文件/附件（v72）：确认 A 为 v72+、`/admin/accounts` 中远程账号的「支持文件接口（/v1/files）」开关与「不支持文件接口」徽标符合预期；关闭文件接口后普通聊天正常、带附件请求有本机 Codex 或其他支持账号兜底；已上传文件所属账号被关闭时 pinned 报错、重新开启后原文件映射可继续使用；修改开关未重置验证。如使用版本与更新（v71）：打开 `/admin/about` 确认当前版本/提交/迁移版本（当前 74）与检查状态；离线/内网可关闭自动检查；迁移后首次自动检查失败属正常（不影响功能）。如使用站点信息/品牌（v74）：打开 `/admin/site` 确认站点名称（升级时默认继承现有邮件发件人名称/新装 `Codex Web UI`）、短名称、LOGO/深色 LOGO/Favicon/页脚与 `/api/public/site`；核对登录/注册/公开分享/聊天侧栏/管理后台/浏览器标题/favicon/页脚与邮件 `{{site_name}}`（发件人显示名仍取邮件发件人名称）；其他已打开页面刷新/重新进入后生效；如使用邮件/发信（v73）：确认 `/admin/email` 发信服务提供商（默认 SMTP）/SMTP 配置与启用状态/模板/事件/Outbox 正常；如使用 Cloudflare Email Service（REST）：Account ID/只写 Token（Email Sending: Edit）/发件人已配置、域名 onboard、免费套餐目标地址已验证，先测试连接（仅 Token）再发送测试邮件（真实发信）；`CLOUDFLARE_EMAIL_API_BASE` 通常未设置（如设置须合法并随 `.env` 保留）。
 
 ### 3.12 远程 Codex Web UI 上游账号（链式，v67 起；v68 用户级权限；v69 套餐计费选项）
 
@@ -286,7 +287,7 @@ A（本部署）可把另一套 Codex Web UI 实例（B，推荐 v69+）作为�
 | 想关闭自动检查/离线/内网 | `/admin/about` → 更新检查设置关闭「启用自动检查」；关闭后后台 worker 不再访问 GHCR，**手动「立即检查」仍可用**；失败只记录安全警告、不影响使用；已有最新信息/忽略状态保留。不会因关闭而停止核心功能。 |
 | 自建/私有镜像源 | 默认只查官方公开 GHCR；自建/测试公开镜像源由运维在 `.env` 设 `UPDATE_CHECK_SOURCE`（格式 `http(s)://host[:port]/<owner>/<repo>`；非 loopback 必须 HTTPS；不可含凭据/查询参数/片段；不支持需认证的私有 registry；非法值**启动失败**）；改后 `./deploy.sh` 或 `docker compose up -d app`；后台不可编辑 URL，如源不可匿名读取请关闭自动检查/忽略提示。 |
 | 启动失败并提示更新源非法 | `UPDATE_CHECK_SOURCE` 格式不对（缺 owner/repo、带凭据/query/fragment、非 loopback 用了 http 等）；按 3.3/升级文档修正 `.env` 为 `http(s)://host[:port]/<owner>/<repo>`（非 loopback 用 HTTPS）或留空回官方源后重建应用。 |
-| 版本页提示「迁移版本落后」/迁移警告 | 当前二进制预期迁移版本（73）大于数据库已应用版本：`AUTO_MIGRATE=false`、迁移失败/未重启；看 `docker compose logs app`、`goose_db_version` 与磁盘/数据库连接；确认 `AUTO_MIGRATE=true` 后重建应用或按升级流程处理；版本页不会自动执行迁移。 |
+| 版本页提示「迁移版本落后」/迁移警告 | 当前二进制预期迁移版本（74）大于数据库已应用版本：`AUTO_MIGRATE=false`、迁移失败/未重启；看 `docker compose logs app`、`goose_db_version` 与磁盘/数据库连接；确认 `AUTO_MIGRATE=true` 后重建应用或按升级流程处理；版本页不会自动执行迁移。 |
 | 升级后仍显示旧版本/没有更新提示 | 确认已拉取新镜像并重建（`docker compose images app`、镜像 tag）；页面每 5 分钟刷新，可点「立即检查」或刷新浏览器；比较基于当前运行二进制实时计算，不会因旧缓存误报；旧版本（< v71）没有 `/admin/about`，需升级后才有。 |
 | 发现更新但想自动升级 | v71 只提示，不下载镜像、不重启、不修改 tag、不接入 watchtower；请按 `./deploy.sh --backup` 或固定 `CODEX_WEB_UI_TAG` 受控升级。watchtower 仍为独立可选组件（风险见升级文档），与更新检查互不替代。 |
 | 多实例共享同一数据库时自动检查/提示不一致 | 每个实例各自运行后台检查 worker（单实例假设）；更新检查设置/忽略版本/最近结果共享同一数据库，但各实例按自身运行版本计算提示；本部署不提供多实例/HA 协调，生产按单实例使用。 |
@@ -359,6 +360,23 @@ v73 起 `/admin/email`「发信服务」可在 **SMTP（默认）** 与 **Cloudf
 - **边界**：单收件人、无 CC/BCC/附件/自定义 Header；Cloudflare 单邮件限制（收件人合计 ≤50、主题 ≤998 字符、总大小 ≤25 MiB）以官方为准；本应用不自动配置域名/DNS/DKIM/SPF/DMARC、抑制名单、目标地址验证、额度，也不做 Workers binding/Email Routing/自动 provider fallback；免费套餐目标地址限制、域名 onboard、Token 权限均需在 Cloudflare 侧配置。
 - **回滚 v72**：回滚前先在 `/admin/email` 切回 SMTP 并配置/验证 SMTP（v72 忽略 Cloudflare 配置、按 SMTP 字段发送，否则邮件可能不可用）；迁移 73 可保持向前（v72 不读取新列）；如执行迁移 73 Down 会删除 Cloudflare 配置（服务提供商/Account ID/Token），SMTP 配置保留；详见[升级与回滚](./upgrade.md)。
 
+### 3.17 站点信息与品牌（v74）
+
+v74 起 `/admin/site`「站点信息」可自定义站点名称/短名称/描述、LOGO（亮/暗）、Favicon、页脚文本与链接；默认保持 `Codex Web UI`/`Codex`/内置图标/默认 `/favicon.svg`/空页脚；单实例全局、仅管理员可改；无新增环境变量；品牌文本与图片存数据库并随数据库备份。完整字段/限制见[管理后台配置指南 §站点信息](./admin.md#站点信息adminsite)。
+
+| 现象 | 可能原因/处理 |
+|---|---|
+| 保存报错（站点名称/短名称/描述/页脚/链接） | 按提示修正：名称 1–60、短名称 1–24、描述 ≤200、页脚文本 ≤500、链接 ≤5 条（名称 ≤40、地址 ≤500）；名称/短名/描述/链接名称/地址为单行（不允许换行/控制字符），页脚文本允许换行；链接仅允许 `http(s)://`（需主机）、`mailto:`、`tel:`、站内单 `/`（禁止 `//`、`javascript:`、`data:`、`file:` 等）；错误如 `站点名称不能为空`、`站点名称不能超过 60 个字符`、`站点名称不能包含换行或控制字符`、`站点短名称不能为空`、`站点短名称不能超过 24 个字符`、`页脚内容不能超过 500 个字符`、`页脚链接不能超过 5 个`、`页脚链接名称不能为空`、`页脚链接地址格式不正确`；`请求参数不合法` 表示 JSON 类型/结构错误 |
+| LOGO/深色 LOGO/Favicon 上传失败 | 仅接受：LOGO/深色 LOGO **PNG/JPEG/WebP ≤1 MiB**；Favicon **PNG/ICO ≤256 KiB**；服务端按文件魔数识别，拒绝 **SVG**、空文件、错误类型/MIME、超限（超限 413）；常见安全错误：`Logo 图片不能超过 1 MiB`、`深色 Logo 图片不能超过 1 MiB`、`Favicon 不能超过 256 KiB`、`Logo 必须为 PNG、JPEG 或 WebP 图片`、`深色 Logo 必须为 PNG、JPEG 或 WebP 图片`、`Favicon 必须为 PNG 或 ICO 图片`、`图片内容为空`、`站点资源类型不正确`；上传失败不会破坏已保存资源；不支持裁剪/压缩/转码/SVG/外部 URL，请先用图片工具处理合适尺寸/透明底后上传 |
+| 改了 LOGO/Favicon/名称但页面没变 | 当前管理标签页在保存/上传/删除/重置后立即刷新；**其他已打开页面/标签页需刷新或重新进入**（无 WebSocket/SSE 推送）；浏览器/反代/Service Worker 可能缓存旧 LOGO/Favicon——强制刷新或清缓存；资源 URL 通过 `?v=<revision>` 缓存破坏（仅当前 revision 长期缓存，旧 `?v` 回退 no-cache）；确认保存成功且 revision 递增；确认访问的是当前部署域名/未回滚到 v73 |
+| Favicon 仍是默认 `/favicon.svg` 或旧图标 | 未上传自定义 Favicon 时使用默认 `/favicon.svg`；上传后为 PNG/ICO 并带 `?v=<revision>`；浏览器对 favicon 缓存较强，请强制刷新/清站点数据/新开无痕窗口；确认上传成功（页面预览显示新图标）且未点「恢复默认并清除资源」 |
+| 页脚不显示/链接点击异常 | 页脚文本/链接为空时不显示自定义页脚（聊天侧栏仅在配置了自定义页脚时显示紧凑版，收起 rail 不显示；404/403/公开分享/认证页/管理后台底部按配置显示）；外链仅 `http(s)` 且新窗口 `noopener noreferrer`，站内链接仅单 `/...`（`//...` 会被拒绝）；页脚为纯文本，不解析 HTML，内容按文本转义显示；「恢复默认并清除资源」会清空页脚与链接 |
+| 登录页/公开分享/浏览器标题品牌不对 | 站点名称用于认证页品牌与基础标题；聊天/公开分享页标题为 `标题 · 短名称`；模型/产品名（Codex 账号、询问 Codex、Codex Desktop 等）不会随品牌变化；其他已打开页面需刷新；若刚修改站点名称，邮件/页面新请求生效，旧页面刷新后生效 |
+| 邮件 `{{site_name}}` 与站点名称/发件人名称不一致 | 优先级：**站点名称 → 邮件「发件人名称」→ `Codex Web UI`**；`发件人名称`仅作为发件人显示名，不会覆盖站点名称；升级 v74 时站点名称默认继承升级时的发件人名称（之后两者独立）；预览/测试发送/通知/Share 模板统一；品牌查询失败/为空回退发件人名称/默认值，不阻塞发信；已入队邮件按入队时渲染内容发出；修改后请发送测试邮件核对主题/正文 |
+| 上传/保存后公开接口/资源行为 | `GET /api/public/site` 无鉴权、no-cache + ETag/304，仅返回品牌文本/图片 URL/revision，不含更新者/内部路径；`/api/public/site/logo`、`/logo-dark`、`/favicon` 无资源 404；自定义资源带 `?v=<revision>`；管理接口仅管理员（匿名 401、普通用户 403）；不暴露图片字节/路径；「恢复默认并清除资源」后旧资源 URL 立即 404、revision 递增；重建/恢复数据库后按 revision 生效 |
+| 回滚到 v73 后品牌/页脚/邮件站名变化 | 预期：v73 忽略站点信息——页面回退 `Codex Web UI`/`Codex`/内置图标/默认 favicon、无自定义页脚；邮件 `{{site_name}}` 回退发件人名称/`Codex Web UI`；品牌文本与图片仍保留在 DB（未执行迁移 74 down 时再升级 v74 会恢复）；迁移 74 可保持向前；如手工 down 74 会删除品牌文本与图片，SMTP/Cloudflare 等配置保留；回滚前备份数据库（品牌资产随 DB） |
+| 品牌/页脚显示疑似 HTML 或脚本被执行 | 预期：所有品牌文本/描述/页脚文本与链接名称按纯文本渲染并转义，不解析 HTML/CSS/JS；页脚链接仅白名单 scheme；如仍见异常，检查是否被反代/自定义主题/旧缓存注入，抓取 `/api/public/site` 与页面源码核对；不要尝试通过输入 HTML 实现富文本（不支持） |
+
 ## 4. 明确不要做
 
 - **不要更换 `CREDENTIALS_ENCRYPTION_KEY`**（已有账号/凭据/SMTP/支付/存储配置/邮件队列后）；不要删除 `.env`，也不要在已有数据目录上重新生成密钥。
@@ -372,6 +390,7 @@ v73 起 `/admin/email`「发信服务」可在 **SMTP（默认）** 与 **Cloudf
 - **不要把 v72 文件接口开关当作通用能力开关**：它只控制远程账号是否参与文件/附件/pin；关闭后普通聊天、图片/联网/工具/MCP 仍按上游支持处理（v72 不做工具剥离/请求重建），不要期待关闭它来屏蔽其他能力；不要对本机 Codex 账号设置该开关（恒支持）；不要把「当前没有支持文件接口的上游账号」误判为账号故障去清错/重验（该错误不调用上游、不改账号状态，应先开启支持文件接口的账号/本机 Codex）；已上传文件所属账号关闭后原生 pinned 报错不会自动切号，重新开启可恢复原文件映射；链式需按端到端支持逐跳配置。
 - **不要手工删除/修改 Share 表或直接改账号来源/Share 同步标记**（除官方回滚/文档流程且有备份）；不要用回滚 v69 代替「结束 Share 对接」；不要为 Share 临时故障随意改 Share 地址（会重置旧绑定）；不要在未备份时结束对接/回滚；不要把 Share 使用码/APIAUTH 粘贴到工单/聊天/截图/日志（本应用不保存使用码、不写日志；管理页不回显 APIAUTH）。
 - **不要指望自动升级或把更新横幅当作升级完成**：v71 只提示（不下载镜像/不重启/不改 tag）；升级仍用 `./deploy.sh --backup` 或固定 tag；不要给 `UPDATE_CHECK_SOURCE` 填凭据/查询参数/私网 HTTP（非 loopback 必须 HTTPS），不要把需认证的私有 registry 当作更新源；不要手工改更新检查设置/缓存（除官方回滚且有备份）；不要把更新源配置进管理后台或暴露 `/admin/about` 给普通用户；更新检查只访问公开 GHCR 元数据，不要据此认为会发送站点/用户数据或自动升级。
+- **不要把站点品牌当富文本/HTML/外部图片配置，也不要把 LOGO/Favicon 当敏感数据/密钥**：v74 只支持纯文本（自动转义）+ 白名单链接 + PNG/JPEG/WebP/ICO 上传（魔数校验、拒绝 SVG/外部 URL/裁剪转码/HTML/CSS/JS）；最大 LOGO 1 MiB、Favicon 256 KiB；品牌资产存数据库并随数据库备份（不依赖对象存储/`CREDENTIALS_ENCRYPTION_KEY`，公开可读）；`/admin/site` 仅管理员；回滚 v73 前知悉品牌/自定义页脚不显示、邮件站名回退发件人名称；不要通过直接改库/文件系统伪造品牌资源（除官方备份恢复/回滚流程）；修改站点名称会影响邮件 `{{site_name}}`，发件人显示名仍由邮件「发件人名称」控制。
 - **不要用真实 Cloudflare 凭据在 CI/共享环境做无谓测试，也不要把 API Token 粘贴到工单/聊天/截图/日志**：Token 只写存储、页面只显示掩码；排障用「测试连接/发送测试邮件」与 Outbox 安全文案（不记录 Token/Authorization/原始响应体）；不要用「测试连接通过」推断发信权限/域名 onboard/目标地址合规（仅校验 Token，需发送测试邮件）。
 - **不要把 `CLOUDFLARE_EMAIL_API_BASE` 当产品设置或在后台配置**：它是运维 bootstrap（默认官方、通常不设、仅 E2E/自建/私有网关；必须绝对 http(s)、无凭据/查询/片段、非 loopback 必须 HTTPS，非法启动失败）；不要在启用 Cloudflare 发信时直接回滚 v72（先切回 SMTP 并验证；v72 不识别 Cloudflare 提供商）；不要期待本应用自动做 Cloudflare DNS/onboard/抑制名单/目标地址/额度/其他发信能力或自动 provider fallback。
 - **不要在管理后台之外直接改数据库设置**（除官方脚本/文档明确的应急步骤）；不要用旧环境变量覆盖产品设置。
