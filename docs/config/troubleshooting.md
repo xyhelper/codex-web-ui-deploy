@@ -1,6 +1,6 @@
 # 故障排查
 
-> 本文面向部署与运维人员：先看健康/日志/指标，再按症状定位。上游接入点（XYHELPER 接入点）的获取/配置与症状见[上游接入点指南（XYHELPER 接入点）](./upstream.md)；管理后台配置见[管理后台配置指南](./admin.md)；备份恢复见[备份与恢复](./backup.md)；升级回滚见[升级与回滚](./upgrade.md)。
+> 本文面向部署与运维人员：先看健康/日志/指标，再按症状定位。上游接入点（XYHELPER 接入点）与远程 Codex Web UI 上游链（v67）的获取/配置见[上游接入点指南（XYHELPER 接入点）](./upstream.md)；远程链症状见下方 §3.12；管理后台配置见[管理后台配置指南](./admin.md)；备份恢复见[备份与恢复](./backup.md)；升级回滚见[升级与回滚](./upgrade.md)。
 >
 > 所有命令默认在部署目录执行；内置数据库命令通过容器内 `POSTGRES_USER`/`POSTGRES_DB` 读取库名，如使用外部数据库（`PROD_DATABASE_URL`）请改用对应 `psql`/DSN 或数据库客户端。**不要把 `ADMIN_API_KEY`、`CREDENTIALS_ENCRYPTION_KEY`、`.env` 全文、账号凭据或用户密码粘贴到工单/聊天/截图里。**
 
@@ -25,6 +25,7 @@ grep -E '^(APP_BIND_IP|APP_PORT|CODEX_WEB_UI_TAG|AUTO_MIGRATE|ADMIN_API_KEY_ENAB
 - 数据库 ping 失败：`503 {"status":"unhealthy"}`；容器会继续运行但无法服务。
 - `accounts` 聚合查询失败时会记录 WARN 并省略该字段（不是 0）；零可用账号仍 `200`，避免容器重启循环。
 - `usable` 与调度器一致（active + 可调度 + 未冷却）；`total = usable + cooling + error + disabled`；`next_unpause_at` 为冷却账号最早恢复时间（RFC3339 UTC 或 `null`）。管理员在 `/admin/accounts` 或健康接口可看 `needs_reauth` 等详细分类。
+- 远程 Codex Web UI 上游账号未验证时不计入 `usable`，会计入 `error` 并出现在 `needs_reauth`（带 `account_type=remote_webui`、`remote_base_url`，摘要“远程实例未验证，请验证接入点”）；详见 §3.12。
 
 ### 2.2 Prometheus `/metrics`
 
@@ -54,7 +55,7 @@ curl -fsS -H "Authorization: Bearer $METRICS_TOKEN" http://127.0.0.1:8002/metric
 ### 2.4 数据库只读检查（内置 postgres）
 
 ```bash
-# 当前迁移版本（当前镜像（v66）迁移版本为 66；以实际输出为准）
+# 当前迁移版本（当前镜像（v67）迁移版本为 67；以实际输出为准）
 docker compose exec -T postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT max(version_id) FROM goose_db_version WHERE is_applied;"'
 # 账号状态（不输出凭据）
 docker compose exec -T postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT id, status, schedulable, cooldown_until FROM codex_accounts WHERE deleted_at IS NULL ORDER BY id;"'
@@ -74,7 +75,7 @@ docker compose exec -T postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "
 
 ### 3.1 上游接入点（XYHELPER 接入点）
 
-本部署**仅支持 XYHELPER 接入点**；非 XYHELPER 接入点或其他代理不保证可用。接入点地址在 `/admin/gateway` 配置，保存即生效；保存后请发起一次真实聊天确认可用，异常时查看管理端页面提示与 `docker compose logs app`。
+本机 Codex 账号与远程 Codex Web UI 上游链的末端**仅支持 XYHELPER 接入点**；非 XYHELPER 接入点或其他代理不保证可用。本机 Codex 账号的接入点地址在 `/admin/gateway` 配置，保存即生效；保存后请发起一次真实聊天确认可用，异常时查看管理端页面提示与 `docker compose logs app`。使用远程上游账号时，A 的 `/admin/gateway` 只服务本机 Codex 账号（纯远程/远程优先可保持未配置），链末端必须连接 XYHELPER 接入点；远程链路的症状见 §3.12。
 
 | 现象 | 可能原因 | 处理 |
 |---|---|---|
@@ -96,7 +97,8 @@ docker compose exec app sh -c 'wget -T 3 -S -O /dev/null http://host.docker.inte
 
 | 现象 | 可能原因 | 处理 |
 |---|---|---|
-| 聊天报"当前没有可用的 Codex 账号"；`/healthz` 的 `usable=0`；管理页顶部提示"当前没有可用的 Codex 账号，聊天将失败"（新库/空账号池初始状态也会显示） | 没有账号；账号全部异常/禁用/不可调度；全部冷却；额度用尽自动暂停 | 看 `/admin/accounts` 与健康条：重新授权、启用、清除错误/冷却、导入备用账号；**不要靠重启容器解决** |
+| 聊天报"当前没有可用的上游账号"；`/healthz` 的 `usable=0`；管理页顶部提示"当前没有可用的上游账号，聊天将失败"（新库/空账号池初始状态也会显示） | 没有账号；账号全部异常/禁用/不可调度；全部冷却；额度用尽自动暂停；远程账号未验证/链路失败/全部不可用 | 看 `/admin/accounts` 与健康条：重新授权、启用、清除错误/冷却、导入备用账号；使用远程账号时确认已验证且各跳可用（§3.12）；**不要靠重启容器解决** |
+| 听写报"当前没有可用的 Codex 账号，请稍后重试" | 听写只使用本机 Codex 账号；纯远程部署、本机账号全部不可用时会出现 | 导入/恢复本机 Codex 账号，或混合部署；远程上游账号不提供听写（详见 §3.12） |
 | 账号显示"需要重新授权" | refresh token 失效（常见于长时间未刷新/被撤销） | 用新的 `auth.json`/`xyhelpertoken` 重新授权或重新导入；检查上游与网络 |
 | 账号全部冷却 / 5h/7d 100% | 上游 429 用量限制；冷却到重置时间；`auto_pause_on_expired` 自动暂停 | 查看用量窗口与 `next_unpause_at`；确认是否确有用量；必要时使用重置卡（消耗最早到期的一张，不可撤销）；检查是否有其他客户端共用账号 |
 | 用户请求 429 `gateway_concurrency_limit` / `gateway_queue_full` | 用户并发达上限/排队满（默认上限 5、等待 30s、每用户 20 个等待位） | `/admin/users` 看"当前在途 / 上限"；提高该用户并发、设为 `0`（不限）或让用户稍后重试；同时确认账号池容量足够 |
@@ -111,7 +113,7 @@ docker compose exec app sh -c 'wget -T 3 -S -O /dev/null http://host.docker.inte
 |---|---|---|
 | 上传附件返回 413 | 反代请求体限制过小（Nginx 默认 `client_max_body_size 1m`）或超出应用限制 | 按 README 示例设 `client_max_body_size 40m;`（应用转写请求体上限 40MiB；需要更大上传时相应调大）；附件限制：每条消息最多 5 个，图片/PDF/Office/音频单文件 ≤10MB，文本/代码 ≤1MB，合计 ≤20MB，生成图片单张 ≤25MB |
 | 上传/长请求超时（504/524） | 反代读超时太短、网络到上游对象存储慢 | Nginx `proxy_read_timeout 300s; proxy_send_timeout 300s;`；Cloudflare 等 CDN 读超时通常 100s，大文件/长请求可能需要绕过或升级套餐 |
-| 听写按钮不显示/点麦克风报错 | 页面不是安全上下文（麦克风要求 HTTPS 或 `localhost`）；`/admin/settings` 关闭了听写；无可用账号/上游不可用 | 用 HTTPS 域名访问（不要用 `http://服务器IP:8002`）；确认听写开关开启、用户已登录、CHATPROXY 与账号池正常；录音单段 ≤32MiB；浏览器需允许麦克风权限 |
+| 听写按钮不显示/点麦克风报错 | 页面不是安全上下文（麦克风要求 HTTPS 或 `localhost`）；`/admin/settings` 关闭了听写；无可用本机 Codex 账号/上游不可用；纯远程部署不支持听写 | 用 HTTPS 域名访问（不要用 `http://服务器IP:8002`）；确认听写开关开启、用户已登录、CHATPROXY 与本机账号池正常；远程账号不提供听写，纯远程需保留本机 Codex 账号；录音单段 ≤32MiB；浏览器需允许麦克风权限 |
 | 聊天"卡住"后整段出现、或代理出现 502/504 | 反代缓冲了 SSE；读超时太短；等待并发队列 30s 叠加 | Caddy 需 `flush_interval -1` 并设置 `read_timeout 300s`/`write_timeout 300s`；Nginx 需 `proxy_buffering off; proxy_cache off; proxy_read_timeout 300s; proxy_send_timeout 300s;`（应用已返回 `X-Accel-Buffering: no`）；确认读超时 ≥ 60s（建议 300s）；Cloudflare 100s 限制可能中断长生成 |
 | 刷新/断网后回答丢失 | SSE 连接中断；可恢复流/历史轮询兜底；或服务重启导致 turn 中断 | 重新打开会话查看历史/续传；升级前用 `./deploy.sh` 等待进行中的生成结束，避免 `--force`/watchtower 打断 |
 
@@ -162,9 +164,9 @@ docker compose exec app sh -c 'wget -T 3 -S -O /dev/null http://host.docker.inte
 | 容器启动即退出，日志含 `CREDENTIALS_ENCRYPTION_KEY is required` / `must decode to 32 bytes` / `must be base64 encoded` | `.env` 缺失或密钥不是 32 字节 base64 | 恢复原 `.env` 备份；或按 `.env.example` 用 `openssl rand -base64 32` 生成（**仅在全新环境**；已有数据时更换会导致无法解密） |
 | 应用连不上数据库 / `/healthz` 503 / 日志有 `password authentication failed` | 数据库未就绪；`POSTGRES_PASSWORD` 与 `data/postgres` 初始化时不一致；外部数据库连接串/网络错误；磁盘满 | 看 `docker compose ps`、`docker compose logs --tail=100 postgres`；核对 `.env`（`POSTGRES_USER`/`POSTGRES_PASSWORD`/`POSTGRES_DB` 或 `PROD_DATABASE_URL`）；恢复初始化时的 `.env`/备份，不要删除 `data/postgres`；确认磁盘与连接数 |
 | 升级后无法启动，日志含 `apply migrations` 失败 | 迁移失败：磁盘满、数据库权限/连接问题、异常中断或数据库结构被手工改动 | 先看完整日志与磁盘余量；保留现场与备份；不要反复强制启动；必要时用 `scripts/restore.sh` 恢复备份后再排查（先 dry-run） |
-| 忘记/更换了 `CREDENTIALS_ENCRYPTION_KEY` | 账号令牌、SMTP/支付/存储凭据、邮件队列正文无法解密；表现为账号批量异常、设置显示已配置但测试失败 | **恢复原密钥**（从 `.env` 备份/密码管理器）；若彻底丢失只能重新导入账号并重新填写各集成凭据，历史加密邮件正文无法恢复 |
+| 忘记/更换了 `CREDENTIALS_ENCRYPTION_KEY` | 账号令牌、远程上游账号保存的对端 API Key、SMTP/支付/存储凭据、邮件队列正文无法解密；表现为账号批量异常、远程账号无法测试/验证、设置显示已配置但测试失败 | **恢复原密钥**（从 `.env` 备份/密码管理器）；若彻底丢失只能重新导入本机账号、重新填写远程账号 Key 与各集成凭据，历史加密邮件正文无法恢复 |
 | 忘记管理员密码 | 无法登录管理后台 | 临时把 `.env` 的 `ADMIN_API_KEY_ENABLED=true` → `./deploy.sh`（或 `docker compose up -d app`）→ 用机器密钥创建新的管理员账号并登录 → 改回 `false` 重建；紧急时不要长期开启机器密钥 |
-| 迁移版本异常（当前镜像 v66 对应迁移版本 66） | 新镜像迁移未执行（`AUTO_MIGRATE=false`）或启动失败 | 确认 `AUTO_MIGRATE=true` 并重建应用（env 变更需 `docker compose up -d app`，外部数据库加 `--no-deps`；或直接 `./deploy.sh`）；首次安装/升级不要关闭自动迁移；版本以 `goose_db_version` 与启动日志为准 |
+| 迁移版本异常（当前镜像 v67 对应迁移版本 67） | 新镜像迁移未执行（`AUTO_MIGRATE=false`）或启动失败 | 确认 `AUTO_MIGRATE=true` 并重建应用（env 变更需 `docker compose up -d app`，外部数据库加 `--no-deps`；或直接 `./deploy.sh`）；首次安装/升级不要关闭自动迁移；版本以 `goose_db_version` 与启动日志为准 |
 | `./deploy.sh` 报"检测到已有数据目录…但缺少 .env"或"检测到已有数据目录…但 .env 中仍有空/占位密钥" | `data/postgres` 或 `data/objects` 非空（已有部署的数据），但 `.env` 丢失或还是模板占位值；脚本为防止误生成新密钥破坏已有数据而中止 | 恢复原 `.env` 备份（`POSTGRES_PASSWORD` 必须与已有数据库一致、`CREDENTIALS_ENCRYPTION_KEY` 必须与加密数据一致）后重试；**不要**为绕过检查而重新生成密钥。若确认要全新安装并丢弃旧数据，先备份再把 `data/` 改名/清空（如 `mv data data.bak-$(date +%Y%m%d-%H%M%S)`）；或使用独立部署目录/项目 |
 | 数据库/迁移回滚 | 应用不自动执行降级迁移 | 升级前先备份；回滚镜像前先 `./deploy.sh --backup`/`scripts/backup.sh`；需要回滚数据时用 `scripts/restore.sh`（先 dry-run），见[升级与回滚](./upgrade.md) |
 
@@ -223,7 +225,29 @@ curl -sS -o /dev/null -w '%{http_code}\n' \
 - **归档安全**：归档含 `.env`（数据库密码、`ADMIN_API_KEY`、`CREDENTIALS_ENCRYPTION_KEY`）与完整业务数据；限制权限（如 `chmod 600`）、加密保管，迁移后清理临时副本与旧归档。
 - **端口/项目/路径**：`.env` 随目录带走（含 `APP_PORT`、`APP_BIND_IP`、`CODEX_WEB_UI_TAG`、`HSTS_MAX_AGE`）；新主机端口不同请先改 `.env`；同机迁移先停旧目录容器，或使用不同 `APP_PORT` 与 `COMPOSE_PROJECT_NAME`；目标主机需安装 Docker/Compose v2。
 - **旧命名卷部署不适用**：私有 `docker-compose.prod.yml` 的 `codex-web-ui-prod_*` 或本仓库早期 `codex-web-ui_postgres_data`/`codex-web-ui_object_data` 的数据不在部署目录内，需先导出到 `./data/` 或 `pg_dump`/`pg_restore`，见[升级与回滚 §从自建部署迁移](./upgrade.md#从自建部署迁移)。
-- **验证**：启动后检查 `/healthz`、管理员登录、账号可解密、`/admin/gateway` 真实聊天确认可用、附件/图片（`data/objects`）、邮件/支付（如启用）。
+- **验证**：启动后检查 `/healthz`、管理员登录、账号可解密、`/admin/gateway` 真实聊天确认可用、附件/图片（`data/objects`）、邮件/支付（如启用）。如使用远程上游账号：确认远程账号、验证状态与真实聊天正常；迁移后若 B/C 地址变化需在 A 更新并重新验证，链末端仍需连接 XYHELPER 接入点。
+
+### 3.12 远程 Codex Web UI 上游账号（链式，v67）
+
+A（本部署）可把另一套 v67+ Codex Web UI 实例（B）作为远程上游账号，并链式转发到 C 等更下游；**最多 8 跳 Codex Web UI 远程转发**（透明反代不计），链末端必须连接 XYHELPER 接入点。每跳使用对端专用 API Key，且该跳管理员必须在 `/admin/api-keys` 开启「允许作为远程上游」；A 的 `/admin/gateway` 只服务本机 Codex 账号（纯远程/远程优先可保持未配置）。完整配置与规则见[上游接入点指南 §4](./upstream.md#4-远程-codex-web-ui-上游账号链式v67)。
+
+| 现象 | 可能原因 | 处理 |
+|---|---|---|
+| 远程账号显示「待验证」/验证失败/不参与调度；健康条/`/healthz` 的 `error` 增加 | 未执行「验证接入点」；地址或 API Key 改过后未重验；B 的 Key 未开启「允许作为远程上游」；B/C 未升级到 v67+；链末端未连接 XYHELPER 接入点、无可用 Codex 账号或额度不足；模型范围/网络问题 | 先「测试连接」确认地址/Key/权限；自下而上检查并验证（B 验证 C、A 验证 B）；确认 B 侧 Key 权限、用户状态/余额/模型与末端接入点；修改地址/Key 后重新验证；未验证账号不参与调度，**不要靠重启解决** |
+| 「测试连接」或「验证接入点」报「B 的该 API Key 未开启远程上游权限」/「API Key 未开启远程上游权限」 | B（或更下游）的该 Key 未开启「允许作为远程上游」，或使用了普通客户端 Key；若权限关闭在更下游，A 的测试连接只查 B 的 `/v1/models` 可能不覆盖下游而通过，整链验证会失败，错误文案可能仍以 B 指代被校验的对端 | 自下而上核对每一跳（B、C…）的 Key 是否开启「允许作为远程上游」；在对应下游开启权限或更换已开启权限的 Key；在 A 侧重试/重新验证；普通客户端使用同一 Key 不受影响 |
+| 测试连接报「B 的该 API Key 无效或已撤销」/「远程 API Key 无效、已撤销，或对应用户已被禁用」/「远程站点未开启 API Key 功能或无权访问」 | Key 错误/已撤销、B 用户被禁用、B 关闭了 API Key 功能或 Key 无权限 | 在 B 确认 API Key 功能开启、用户为 active、Key 有效；必要时生成新 Key 并在 A 更新远程账号后重新测试/验证 |
+| 验证接入点报「B 的账户余额不足或额度已用尽」/「B 触发限流」/「B 地址不支持远程验证」/「B 服务暂时不可用（HTTP 5xx）」/「连接 B 的接入点失败」/「B 未通过 XYHELPER 接入点校验」 | 对端用户余额/套餐不足；限流；地址路径/版本不对；B 或下游故障；网络不可达；链上某跳未正确连接 XYHELPER 接入点/末端无可用账号 | 按报错逐项检查 B/C 余额、限流/并发、地址（可带路径，末尾 `/v1` 自动去除，需 v67+）、网络与各跳接入点/账号；修复后重试/重验 |
+| 聊天报「当前没有可用的上游账号」或通用上游错误 | 链上某跳直接 401/402（Key 被撤销、用户被禁用、余额不足）使该跳账号异常/无可用账号，并可能以 5xx/无可用账号传到上层（上层冷却/错误）；429/5xx/网络；全部账号不可用 | 自下而上查看各跳 `/admin/accounts` 状态、用户余额与 Key 状态、日志；修复后清除错误/冷却并自下而上重新验证；不要把上游不可用误判为 A 本机问题 |
+| 运行中请求返回 403「API Key 未开启远程上游权限」 | B 或更下游关闭了该 Key 的「允许作为远程上游」 | 403 会逐跳透传：不自动换号、不标错/冷却账号、不计 A 用量；在对应下游重新开启权限或更换 Key 后重试/验证即可（普通客户端不受影响） |
+| 聊天报「当前没有支持该模型的上游账号」 | 远程账号模型范围（`remote_models`）不包含该模型，且没有其他可用账号；A 不会自动同步对端模型 | 调整 A 的远程账号模型范围（留空=全部）或在 B/C 配置对应模型；核对 A 的模型价格/用户可用模型；模型范围不匹配时不重试、不计费 |
+| 提示「远程上游链路过深，请检查是否配置了循环上游」，或循环链请求失败/受限 | 配置了循环（如 A→B→A、B→C→B）或超过 8 跳；末端有可用 Codex 时可能在该处终止并有限成功，末端无可用 Codex 时通常返回链路过深，也可能表现为受限的通用上游错误 | **不要配置或依赖循环**；检查各跳远程账号指向并移除循环；超限/成环会在 8 跳内被拒绝或在末端终止；移除后清除可能的错误/冷却并自下而上重新验证 |
+| 纯远程/远程优先时听写返回 503「当前没有可用的 Codex 账号，请稍后重试」 | 听写只使用本机 Codex 账号，远程账号不提供听写 | 属预期；需要听写时保留/恢复本机 Codex 账号（混合部署）；远程链不会处理听写请求 |
+| 远程文件/附件上传失败 | 上传发起方（A 或 API Key 客户端）访问不到返回的上传地址；各跳访问不到其直接上游；文件保留期/上游过期；模型范围过窄；反代请求体/超时限制 | 确认上传地址对发起方可达、各跳网络与直接上游可达；检查各跳文件保留期/对象存储与反代限制；多模型 + 附件建议模型范围留空；重试或重新上传 |
+| 远程账号操作报「远程 Codex Web UI 账号不支持该操作」/「不支持该设置」 | 对远程账号执行了用量查询/重置卡/OAuth/重新授权/刷新凭据/额度自动暂停等仅本机 Codex 账号支持的操作 | 属预期；请到对应下游实例查看其 Codex 账号用量/授权；远程账号只支持测试/验证/编辑/清错/启停/删除等 |
+| 远程链重复扣费/额度消耗异常 | 每跳向该跳 API Key 所属用户计费；验证、失败、重试、多级转发与工具调用多轮请求都会消耗各跳额度；跨跳不自动退款 | 按 A/B/C 各实例的用量、额度流水与请求日志分别核对；为远程上游使用专用用户/Key 并单独设限；避免无意义重试与循环链 |
+| 远程链在透明反代/自定义网关后失败 | 中间层改写了鉴权信息、缓冲/改写了流式响应、拦截了 `upload_url`，或使用了未接入 XYHELPER 接入点的兼容网关/普通代理 | 透明反代须原样透传鉴权与流式响应；多级透明反代不计入 8 跳；从 A 容器检查到 B、B 到 C、末端到 XYHELPER 接入点的连通性；未接入接入点的兼容网关/其他代理不受支持，改用 v67+ Codex Web UI 实例 |
+
+> 排查远程链请**自下而上**：末端 `/admin/gateway` 与 Codex 账号/余额 → 各跳 `/admin/api-keys` 的「允许作为远程上游」与用户额度/限流 → 各跳远程账号验证状态 → 网络/透明反代 → A 的远程账号验证与真实聊天。远程账号显示「异常」时，修复原因后可清除错误/重新验证；修改地址或 API Key 会重置验证，需重新验证。详见[上游接入点指南 §4、§6](./upstream.md#4-远程-codex-web-ui-上游账号链式v67)与[管理后台配置指南](./admin.md)。
 
 ## 4. 明确不要做
 
@@ -233,5 +257,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' \
 - **不要通过重启容器"修复"零可用账号/接入点不可用或上游请求失败/数据库异常**：重启不能恢复账号、不能恢复接入点可用性，还会打断进行中的生成与审批。
 - **不要在未备份时升级/回滚数据库**；不要跳过恢复前的 dry-run；不要混用不同时间点的 DB 与 `data/objects`。
 - **不要粘贴密钥/凭据/完整 `.env`** 到工单、聊天、截图或日志；排障命令只读取 `ADMIN_API_KEY_ENABLED` 等非敏感项，验证机器密钥时不要在命令行回显密钥。
+- **不要配置循环链/远程上游环**（如 A→B→A、B→C→B），也不要依赖环的“有限成功”；超限/成环在 8 跳内受限，可能影响账号状态。
+- **不要把未接入 XYHELPER 接入点的兼容网关/普通代理当作远程上游**，也不要让透明反代改写鉴权或缓冲流式响应；不要给普通客户端 Key 开启「允许作为远程上游」（确需作为远程上游时用专用用户/Key）。
 - **不要在管理后台之外直接改数据库设置**（除官方脚本/文档明确的应急步骤）；不要用旧环境变量覆盖产品设置。
 - **不要在排查时使用 `--force` 升级或启用 watchtower 自动更新**，除非已确认可以接受中断进行中的生成。

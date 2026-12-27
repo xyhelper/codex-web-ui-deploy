@@ -42,6 +42,32 @@
 
 ![上游网关](../images/admin-gateway.png)
 
+### 远程 Codex Web UI 上游账号（v67）
+
+v67 起 `/admin/accounts` 支持「添加远程上游」：把另一套 v67+ Codex Web UI 实例作为远程上游账号加入账号池，支持 A→B→C 链式转发（最多 8 跳 Codex Web UI 远程转发，透明反代不计）。每跳使用对端专用 API Key，并对端管理员在 `/admin/api-keys` 开启「允许作为远程上游」；添加后先「测试连接」再「验证接入点」，未验证账号不参与调度。以下截图来自测试环境（地址、Key 均为测试数据，Key 已掩码）。
+
+**远程上游账号列表（类型筛选、状态徽标、地址/掩码 Key、模型范围、行内测试/验证）**
+
+![远程上游账号列表](../images/admin-remote-accounts.png)
+
+**添加/编辑远程上游账号：地址、API Key、模型范围与帮助说明**
+
+![添加远程上游账号](../images/admin-remote-account-dialog.png)
+
+**测试连接与验证接入点结果**
+
+![验证接入点通过](../images/admin-remote-account-verified.png)
+
+**兼容网关/未接入 XYHELPER 接入点的地址无法通过验证（测试环境错误示例）**
+
+![验证失败示例](../images/admin-remote-account-test-failed.png)
+
+**B 侧：API Key 列表中的「允许作为远程上游」开关与徽标（开启后仅该 Key 可用于远程上游）**
+
+![API Key 远程上游权限](../images/admin-api-key-remote-upstream.png)
+
+配置与验证步骤见[上游接入点指南 §4](../config/upstream.md#4-远程-codex-web-ui-上游账号链式v67)；管理端说明见[管理后台配置指南](../config/admin.md)。
+
 ### 模型与价格
 
 新库内置 12 条模型价格，可编辑/新增/隐藏；按用户限制可用模型。
