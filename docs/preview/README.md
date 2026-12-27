@@ -122,6 +122,42 @@ v67 起 `/admin/accounts` 支持「添加远程上游」：把另一套 Codex We
 
 ![邮件与通知](../images/admin-email.png)
 
+### Share 对接（v70）
+
+v70 新增 `/admin/share`「Share 对接」：接入 chatgpt-share-server 用户——用 **Share 使用码** 登录，首次登录强制绑定本地邮箱+密码（可按需邮箱验证码），绑定后可用邮箱+密码或 Share 使用码登录；管理员把 Share 套餐映射为本地套餐（到期=Share 到期），支持定时/手动同步、用户级套餐覆盖、未绑定导出、**离线结束对接/独立运行/重新接入**。`APIAUTH` 加密只写、不回显；Share 使用码不保存/不写日志（仅掩码展示）。以下截图来自测试环境（Share 地址、使用码、邮箱均为测试数据；密钥已掩码）。
+
+**`/admin/share`「Share 对接」：基础配置（Share 地址、APIAUTH 只写、验证模式、默认/PLUS 映射、同步间隔）、测试连接与对接进度**
+
+![Share 对接配置与进度](../images/admin-share-settings.png)
+
+**Share 用户列表：绑定/本地账号、套餐管理、映射/覆盖、同步状态与未绑定导出**
+
+![Share 用户列表](../images/admin-share-users.png)
+
+**结束对接（已结束视图）：结束摘要、已迁移账号与重新配置并启用入口**
+
+![Share 已结束视图](../images/admin-share-retired.png)
+
+**登录页「Share 使用码」模式**
+
+![Share 使用码登录](../images/login-share-mode.png)
+
+**首次登录绑定邮箱和密码（含按需邮箱验证码/PLUS 摘要）**
+
+![首次绑定邮箱和密码](../images/share-bind-first-login.png)
+
+**用户管理中的 Share 来源徽标与未验证提示/标记已验证**
+
+![Share 用户徽标](../images/admin-users-share-badge.png)
+
+**Share 同步套餐防护（用户端套餐页）：Share 同步套餐不支持补差升级，页面提示直接购买本地套餐（购买后转为本地管理）**
+
+![Share 同步套餐补差升级禁用](../images/share-managed-plan-guard.png)
+
+> 其他防护（自动续费禁用、管理员取消禁用、被引用套餐删除被拒）与本地购买/兑换的「转为本地管理」确认以页面提示为准，详见 [Share 对接指南 §6–§7](../config/share.md)。
+
+> 首次绑定、套餐映射/同步、本地购买转换、结束对接/离线运行/重新接入与回滚 v69 的完整说明见 [Share 对接指南](../config/share.md)；UI 标签/测试点与应用侧 API 见应用仓库 `docs/SHARE_INTEGRATION.md`。
+
 ## 其他页面
 
 - 套餐与订单 `/admin/plans`、支付设置 `/admin/payments`、充值卡 `/admin/cards`

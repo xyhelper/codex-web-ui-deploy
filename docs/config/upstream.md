@@ -115,6 +115,8 @@ v67 起，本部署支持把另一套 Codex Web UI 实例作为**远程 Codex We
 - **API 字段**：`PATCH /api/admin/users/{id}` 接受 `allow_remote_peer`（bool；仅管理员；不传=不变）；`GET /api/admin/users`、`GET /api/admin/users/{id}`、`POST /api/admin/users`、`PATCH /api/admin/users/{id}` 的 user 项含 `allow_remote_peer`（`POST` 可带，默认 false）；`GET /api/admin/api-keys` 项含只读派生的 `allow_remote_peer`；用户端 API Key 接口不暴露/不接受该字段。
 - **旧版本兼容与迁移/回滚**：旧 v67 B 按 Key 开启权限，权限拒绝文案为「API Key 未开启远程上游权限」；v68/v69 A 同时识别旧文案与新文案并统一映射为用户级错误。升级 v67→v68 时，只要该用户任一 Key 曾开启，升级后用户标记开启，其全部 Key 继承；升级后请复核并关闭不需要的用户。v68→v69 只新增用户级「远程上游不使用套餐/订阅」（默认关闭，不改变既有行为）；该选项需 B/C 为 v69+ 才能设置和生效，v68/v67 对端仍按原有计费。v69→v68 回滚会移除该设置（丢失；远程账号与用户级权限保留；peer 请求恢复按套餐/订阅或钱包）；v68→v67 回滚会把用户标记写回该用户现有各 Key（无 Key 的用户标记不保留），远程账号保留；回滚到 < v67 仍会删除远程账号。详见[升级与回滚](./upgrade.md)。
 
+> **与 Share 对接（v70）的关系**：Share 对接（`/admin/share`）只决定账号来源、登录方式与套餐来源（Share 套餐同步/本地购买转换），与远程 Codex Web UI 上游账号、CHATPROXY、XYHELPER 接入点相互独立。远程上游账号按「用户 + 套餐/钱包」计费；Share 用户/Share 同步套餐同样可拥有远程上游权限与「不使用套餐」等设置；结束 Share 对接会把 Share 同步套餐转为本地管理并保留到期/套餐/用量，不会删除远程上游账号或改变 CHATPROXY；Share 关停/独立运行见 [Share 对接指南](./share.md)。
+
 ## 5. Codex 账号导入与维护（`/admin/accounts`）
 
 ### 导入方式
@@ -207,6 +209,9 @@ A：不会。该设置只作用于**该用户作为远程上游的 peer 请求**
 
 **Q：v69 回滚到 v68 后「远程上游不使用套餐/订阅」会怎样？**  
 A：回滚会移除该设置（丢失）；远程账号、用户级「允许作为远程上游」与验证状态保留；peer 请求恢复按套餐/订阅（若用户有有效套餐）或钱包计费。已发生费用不重算/不退还；回滚前请记录开启过 「不使用套餐」 的用户，并在 B/C 确认套餐/钱包余额。回滚到 < v67 仍会删除远程账号，先备份（详见[升级与回滚](./upgrade.md)）。
+
+**Q：启用/结束 Share 对接（v70）会影响远程上游吗？**  
+A：不会。Share 对接只影响登录与套餐来源；远程上游账号（v67–v69）、XYHELPER 接入点、CHATPROXY 独立工作。结束 Share 对接会把 Share 同步套餐转为本地管理并保留到期/套餐/用量，本地账号/API Key/远程账号不变；Share 不可达或关闭后，远程上游链路仍按各跳配置运行（只要各跳自身可用）。详见 [Share 对接指南](./share.md)。
 
 **Q：接入点地址要写环境变量吗？**  
 A：不需要，也不生效。`CHATPROXY` 等旧环境变量已不再读取；请只在 `/admin/gateway` 配置。

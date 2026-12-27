@@ -10,6 +10,7 @@
 - **网络**：服务器需能拉取 `ghcr.io` 与 Docker Hub 镜像；能访问你选择的上游网关；对外服务需要域名 + TLS（推荐 Caddy 自动证书）。
 - **XYHELPER 接入点**：本机 Codex 账号与远程 Codex Web UI 上游链的末端**仅支持 XYHELPER 接入点**（从 xyhelper 官方渠道获取）；本机 Codex 账号在管理后台 `/admin/gateway` 配置接入点地址；使用链式远程上游时，A 的 `/admin/gateway` 只服务本机 Codex 账号，纯远程可保持未配置，但链末端必须连接 XYHELPER 接入点。不支持其他代理/自建反代/第三方中转；实例之间的多级透明反代须原样透传鉴权与流式响应；未接入 XYHELPER 接入点的兼容网关不受支持。详见 [上游接入点指南](../config/upstream.md)。
 - **Codex 账号**：`auth.json` / accessToken / OAuth 授权链接；或**远程 Codex Web UI 上游账号**（v67 起；推荐对端 v69+；需对端用户在 `/admin/users` 开启「允许作为远程上游」，该用户全部 API Key 继承；v69 起还可开启「远程上游不使用套餐/订阅」使 peer 请求只扣余额）；在管理后台导入/添加。
+- （可选）**Share 对接（v70）**：准备 chatgpt-share-server（Share）实例的管理端 API 地址/APIAUTH、用于映射的本地套餐（默认/PLUS）与按需 SMTP 邮件服务；在 `/admin/share` 配置并启用。不启用时默认关闭、不影响既有部署；关停/离线结束对接见 [Share 对接指南](../config/share.md)。
 - **管理员权限**：建议以 `root` 运行安装/升级/备份/迁移（`data/objects` 需设为容器用户 `10001:101`；`tar` 整目录迁移需保留属主）；`APP_PORT` 默认 8002（仅本机）。
 - **数据持久化**：全部位于部署目录 `./data/`（`data/postgres/`、`data/objects/`，相对路径绑定挂载，不使用 Docker 命名卷）；停止服务后可直接打包整个部署目录迁移，见 [数据目录与整目录迁移](../../README.md#数据目录与整目录迁移)。
 
@@ -106,7 +107,7 @@ docker compose ps
 docker compose logs --tail=50 app
 ```
 
-首次启动会自动执行数据库迁移（当前镜像 v69 对应迁移 69；v67 新增远程上游账号，v68 将远程上游权限改为用户级并迁移旧按 Key 权限，v69 新增用户级「远程上游不使用套餐/订阅」；无新增环境变量），并创建 `./data/postgres` 与 `./data/objects`。可检查：
+首次启动会自动执行数据库迁移（当前镜像 v70 对应迁移 70；v67 新增远程上游账号，v68 将远程上游权限改为用户级并迁移旧按 Key 权限，v69 新增用户级「远程上游不使用套餐/订阅」，v70 新增 Share 对接表/列；无新增环境变量），并创建 `./data/postgres` 与 `./data/objects`。可检查：
 
 ```bash
 ls -ld data data/postgres data/objects
@@ -232,6 +233,8 @@ HSTS_MAX_AGE=31536000
 7. 验证：登录 → 聊天 → 用量/额度 → 上传附件 → 管理员告警/日志。
 
 **链式远程上游（可选，v67 起；v68 用户级权限；v69 套餐计费选项）**：如需把另一套 Codex Web UI 实例作为远程上游账号（A→B→C…，最多 8 跳 Codex Web UI 远程转发；不要配置循环）：先将下游升级到 **v69+** → 各下游管理员在 **`/admin/users`** 为专用 peer 用户开启「允许作为远程上游」（该用户已有和未来新建的全部 API Key 继承；`/admin/api-keys` 只读展示；轮换 Key 无需重开；不要与管理员/普通用户共用）；如需 peer 请求只扣余额、不消耗套餐/订阅，同时开启 **「远程上游不使用套餐/订阅」**（仅 peer 请求生效；钱包余额不足会 402；请准备并监控钱包余额）→ 自下而上在 B 添加/验证 C、在 A 添加/验证 B → A 发起真实聊天确认（开启该选项的跳应看到钱包扣费且套餐用量不变）。无新增环境变量，迁移 69 自动执行；v67→v68 升级会把旧按 Key 权限合并到所属用户，升级后请在 `/admin/users` 复核；v68→v69 仅新增默认关闭的计费选项。A 的 `/admin/gateway` 只服务本机 Codex 账号，纯远程/链式可保持未配置，链末端必须连接 XYHELPER 接入点。循环/超限会在 8 跳内被拒绝或在末端终止，不要依赖环；详见[上游接入点指南 §4](../config/upstream.md#4-远程-codex-web-ui-上游账号链式v67)。
+
+**Share 对接（可选，v70）**：如需让 chatgpt-share-server 用户用 Share 使用码登录并同步套餐：`/admin/plans` 准备默认/PLUS 套餐 → 按需 `/admin/email` 配置 SMTP → `/admin/share` 填写 Share 地址/APIAUTH、首次绑定邮箱验证模式、套餐映射与同步间隔 → 测试连接 → 保存并启用「Share 对接」与「允许 Share 使用码登录」→ 用测试 Share 使用码验证首次绑定（邮箱+密码+按需验证码）/双登录/套餐到期=Share 到期。无新增环境变量，迁移 70 自动执行；默认关闭；APIAUTH 加密只写、Share 使用码不保存不写日志；计划内关停用 **结束 Share 对接**（可离线；保留本地账号/套餐/到期/用量并可重新接入），优先于回滚 v69；详见[Share 对接指南](../config/share.md)。
 
 ## 7. 常用管理命令
 

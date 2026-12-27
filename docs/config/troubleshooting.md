@@ -55,7 +55,7 @@ curl -fsS -H "Authorization: Bearer $METRICS_TOKEN" http://127.0.0.1:8002/metric
 ### 2.4 数据库只读检查（内置 postgres）
 
 ```bash
-# 当前迁移版本（当前镜像（v69）迁移版本为 69；以实际输出为准）
+# 当前迁移版本（当前镜像（v70）迁移版本为 70；以实际输出为准）
 docker compose exec -T postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT max(version_id) FROM goose_db_version WHERE is_applied;"'
 # 账号状态（不输出凭据）
 docker compose exec -T postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT id, status, schedulable, cooldown_until FROM codex_accounts WHERE deleted_at IS NULL ORDER BY id;"'
@@ -166,7 +166,7 @@ docker compose exec app sh -c 'wget -T 3 -S -O /dev/null http://host.docker.inte
 | 升级后无法启动，日志含 `apply migrations` 失败 | 迁移失败：磁盘满、数据库权限/连接问题、异常中断或数据库结构被手工改动 | 先看完整日志与磁盘余量；保留现场与备份；不要反复强制启动；必要时用 `scripts/restore.sh` 恢复备份后再排查（先 dry-run） |
 | 忘记/更换了 `CREDENTIALS_ENCRYPTION_KEY` | 账号令牌、远程上游账号保存的对端 API Key、SMTP/支付/存储凭据、邮件队列正文无法解密；表现为账号批量异常、远程账号无法测试/验证、设置显示已配置但测试失败 | **恢复原密钥**（从 `.env` 备份/密码管理器）；若彻底丢失只能重新导入本机账号、重新填写远程账号 Key 与各集成凭据，历史加密邮件正文无法恢复 |
 | 忘记管理员密码 | 无法登录管理后台 | 临时把 `.env` 的 `ADMIN_API_KEY_ENABLED=true` → `./deploy.sh`（或 `docker compose up -d app`）→ 用机器密钥创建新的管理员账号并登录 → 改回 `false` 重建；紧急时不要长期开启机器密钥 |
-| 迁移版本异常（当前镜像 v69 对应迁移版本 69） | 新镜像迁移未执行（`AUTO_MIGRATE=false`）或启动失败 | 确认 `AUTO_MIGRATE=true` 并重建应用（env 变更需 `docker compose up -d app`，外部数据库加 `--no-deps`；或直接 `./deploy.sh`）；首次安装/升级不要关闭自动迁移；版本以 `goose_db_version` 与启动日志为准 |
+| 迁移版本异常（当前镜像 v70 对应迁移版本 70） | 新镜像迁移未执行（`AUTO_MIGRATE=false`）或启动失败 | 确认 `AUTO_MIGRATE=true` 并重建应用（env 变更需 `docker compose up -d app`，外部数据库加 `--no-deps`；或直接 `./deploy.sh`）；首次安装/升级不要关闭自动迁移；版本以 `goose_db_version` 与启动日志为准 |
 | `./deploy.sh` 报"检测到已有数据目录…但缺少 .env"或"检测到已有数据目录…但 .env 中仍有空/占位密钥" | `data/postgres` 或 `data/objects` 非空（已有部署的数据），但 `.env` 丢失或还是模板占位值；脚本为防止误生成新密钥破坏已有数据而中止 | 恢复原 `.env` 备份（`POSTGRES_PASSWORD` 必须与已有数据库一致、`CREDENTIALS_ENCRYPTION_KEY` 必须与加密数据一致）后重试；**不要**为绕过检查而重新生成密钥。若确认要全新安装并丢弃旧数据，先备份再把 `data/` 改名/清空（如 `mv data data.bak-$(date +%Y%m%d-%H%M%S)`）；或使用独立部署目录/项目 |
 | 数据库/迁移回滚 | 应用不自动执行降级迁移 | 升级前先备份；回滚镜像前先 `./deploy.sh --backup`/`scripts/backup.sh`；需要回滚数据时用 `scripts/restore.sh`（先 dry-run），见[升级与回滚](./upgrade.md) |
 
@@ -225,7 +225,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' \
 - **归档安全**：归档含 `.env`（数据库密码、`ADMIN_API_KEY`、`CREDENTIALS_ENCRYPTION_KEY`）与完整业务数据；限制权限（如 `chmod 600`）、加密保管，迁移后清理临时副本与旧归档。
 - **端口/项目/路径**：`.env` 随目录带走（含 `APP_PORT`、`APP_BIND_IP`、`CODEX_WEB_UI_TAG`、`HSTS_MAX_AGE`）；新主机端口不同请先改 `.env`；同机迁移先停旧目录容器，或使用不同 `APP_PORT` 与 `COMPOSE_PROJECT_NAME`；目标主机需安装 Docker/Compose v2。
 - **旧命名卷部署不适用**：私有 `docker-compose.prod.yml` 的 `codex-web-ui-prod_*` 或本仓库早期 `codex-web-ui_postgres_data`/`codex-web-ui_object_data` 的数据不在部署目录内，需先导出到 `./data/` 或 `pg_dump`/`pg_restore`，见[升级与回滚 §从自建部署迁移](./upgrade.md#从自建部署迁移)。
-- **验证**：启动后检查 `/healthz`、管理员登录、账号可解密、`/admin/gateway` 真实聊天确认可用、附件/图片（`data/objects`）、邮件/支付（如启用）。如使用远程上游账号：确认 B/C 的 `/admin/users` 远程上游权限（v67→v68 合并后复核）与 v69「远程上游不使用套餐/订阅」设置/钱包余额、远程账号、验证状态与真实聊天正常；迁移后若 B/C 地址变化需在 A 更新并重新验证，链末端仍需连接 XYHELPER 接入点。
+- **验证**：启动后检查 `/healthz`、管理员登录、账号可解密、`/admin/gateway` 真实聊天确认可用、附件/图片（`data/objects`）、邮件/支付（如启用）。如使用远程上游账号：确认 B/C 的 `/admin/users` 远程上游权限（v67→v68 合并后复核）与 v69「远程上游不使用套餐/订阅」设置/钱包余额、远程账号、验证状态与真实聊天正常；迁移后若 B/C 地址变化需在 A 更新并重新验证，链末端仍需连接 XYHELPER 接入点。如使用 Share 对接（v70）：确认 `/admin/share` 配置/APIAUTH 可用/套餐映射/最近同步/绑定进度；已绑定用户邮箱+密码/Share 登录与套餐到期正常；Share 不可达时邮箱+密码/本地功能正常；关停按 [Share 对接指南 §8](./share.md) 执行。
 
 ### 3.12 远程 Codex Web UI 上游账号（链式，v67 起；v68 用户级权限；v69 套餐计费选项）
 
@@ -250,6 +250,29 @@ A（本部署）可把另一套 Codex Web UI 实例（B，推荐 v69+）作为�
 
 > 排查远程链请**自下而上**：末端 `/admin/gateway` 与 Codex 账号/余额 → 各跳 `/admin/users` 中 Key 所属用户的远程上游权限/计费选项（v68 权限、v69「不使用套餐」；该用户全部 Key 继承）与用户额度/套餐/钱包/限流 → 各跳 Key 有效性与远程账号验证状态 → 网络/透明反代 → A 的远程账号验证与真实聊天。远程账号显示「异常」时，修复原因后可清除错误/重新验证；修改地址或 API Key 会重置验证，需重新验证；Key 轮换无需重开用户权限/计费方式。详见[上游接入点指南 §4、§6](./upstream.md#4-远程-codex-web-ui-上游账号链式v67)与[管理后台配置指南](./admin.md)。
 
+### 3.13 Share 对接（v70：使用码登录、首次绑定、套餐同步、结束对接）
+
+完整配置、首次绑定、同步/转换、关停 runbook 与 FAQ 见 [Share 对接指南](./share.md)。常见症状：
+
+| 现象 | 可能原因/处理 |
+|---|---|
+| 登录页无「Share 使用码」 | 对接未启用/未允许登录/已结束/Share 地址或 APIAUTH 或默认套餐未配置（`share_login_enabled=false`）；到 `/admin/share` 补齐并测试连接后启用；查看 `/api/auth/config`。 |
+| 保存配置被拒 | 按提示：`请先填写 Share 地址`/`Share 地址必须为 http(s) URL`/`请先配置 Share APIAUTH`/`请先选择默认套餐映射`/`请先启用 Share 对接`/`同步间隔必须在 60 到 86400 秒之间`/`绑定邮箱必须验证时需要先启用邮件发送`/`所选套餐不存在`；改 Share 地址且旧地址有绑定需确认重置（`更改 Share 地址会重置现有对接关系，请确认后重试`；会删除旧绑定，见指南 §3.4）。 |
+| 测试连接失败 | 核对 Share 地址/APIAUTH/网络/Share 管理接口；安全错误：`APIAUTH 校验失败，请检查 Share 的 APIAUTH 配置`、`无法连接 Share 服务，请检查地址与网络`、`Share 管理接口不可用，请确认 Share 已启用 API 对接`、`Share 返回数据异常，请确认 Share 版本`。 |
+| Share 登录报 `Share 服务暂不可用，请稍后重试`（503） | Share 离线/APIAUTH 错误/接口异常；已绑定用户可先用邮箱+密码；修复 Share/APIAUTH 后重试/同步；长期离线按指南 §8.4 **离线结束对接**（不要用回滚 v69 代替）。 |
+| 空使用码 / 无效使用码 / 已绑定但过期 / 记录被删除 | 空：401 `请输入 Share 使用码`；无效或不存在：401 `Share 使用码无效或已过期`；已绑定且记录仍在但到期：401 `Share 使用码已过期，请使用邮箱和密码登录`；已绑定用户的 Share 记录被删除/撤销：同样返回通用 `Share 使用码无效或已过期`（后台同步会标记撤销并取消 Share 同步套餐）；重复使用码：409 `Share 使用码对应多个用户，无法登录，请联系管理员`。 |
+| 首次绑定失败 | 绑定票据 10 分钟/一次性：过期 → `绑定已过期，请重新使用 Share 使用码登录`；邮箱冲突 → 409 `该邮箱已被使用，请更换邮箱或直接登录已有账号`（不自动合并）；弱密码/验证码错误按提示；验证码发送失败/邮件未启用 → 检查 `/admin/email` 与发送队列（`required` 模式要求邮件已启用）；`当前无需邮箱验证码` = 票据未要求验证码；重复提交已绑定 → 409 `该 Share 账号已完成绑定，请直接登录`。 |
+| 绑定/修改配置后「运行中」但不显示未绑定/进度 | 运行中且 Share 可达才实时列未绑定；Share 不可达时列表/导出失败（503）或仅本地绑定；检查 `share_reachable` 与测试连接。 |
+| 同步 `partial`/`error` | Share 不可达/限流/单用户映射缺失/APIAUTH；查看最近同步错误与用户同步状态；修复后手动同步；一次失败不取消现有订阅、不判撤销（仅完整扫描缺失才判撤销）；映射缺失 503 `Share 对接套餐未配置，请联系管理员`。 |
+| Share 同步套餐不能升级/自动续费/取消，或删除套餐被拒 | 设计限制（指南 §7.3）；购买本地套餐即转本地管理后可升级/自动续费；管理员取消被拒可停用账号或等 Share 到期；被 Share 引用的套餐先调整映射/覆盖再删。 |
+| 未验证邮箱的 Share 用户不能忘记密码/邮箱验证码登录 | 未验证邮箱仅支持密码/Share 登录；管理员在 `/admin/users` 标记已验证（「Share 用户」徽标/未验证提示）；Share 账号允许未验证密码/Share 登录与已有会话。 |
+| 结束对接报 409 `仍有 N 个 Share 用户未绑定，请确认后重试` | 运行中且 Share 可达且有未绑定；先通知绑定/导出 CSV；勾选确认后重试（`acknowledge_unbound=true`）；或 Share 离线时离线结束（不校验未绑定数，但无法再绑定）。 |
+| 结束后仍尝试 Share 登录/找不到入口 | 预期：Share 登录入口隐藏、直接登录 403 `Share 对接已结束，请使用邮箱和密码登录`；已绑定用户用邮箱+密码；原 Share 同步套餐已转本地管理（保留到期/用量）；未绑定用户无本地账号（重新接入后再绑定）。 |
+| 结束后原 Share 套餐变钱包/消失 | 检查结束摘要与订阅：仅生效/排期 Share 同步套餐被转换为本地管理员订阅；已过期/已取消历史不转换；到期/用量保留；若异常核对摘要/备份。 |
+| 重新接入后 Share 套餐未立即恢复 | 转本地管理的套餐在本地生效/排期期间不被覆盖；本地订阅全部结束且 Share 有效后，下次同步/登录自动恢复；可手动同步确认。 |
+| 改 Share 地址后旧用户无法 Share 登录/邮箱冲突 | 确认重置已删除旧绑定（剩余 Share 同步套餐已本地化保留、本地账号保留）；原用户用邮箱+密码；同邮箱再绑定 409；不保证恢复原关联；非必要不改地址，计划内关停用结束对接。 |
+| 回滚 v69 后 Share 配置/登录/绑定消失 | 预期（迁移 70 down 删除 Share 表/列与账号来源标记；Share 同步套餐转本地管理员订阅；本地账号/密码保留）；优先结束对接而非回滚（指南 §10.3）。 |
+
 ## 4. 明确不要做
 
 - **不要更换 `CREDENTIALS_ENCRYPTION_KEY`**（已有账号/凭据/SMTP/支付/存储配置/邮件队列后）；不要删除 `.env`，也不要在已有数据目录上重新生成密钥。
@@ -260,5 +283,6 @@ A（本部署）可把另一套 Codex Web UI 实例（B，推荐 v69+）作为�
 - **不要粘贴密钥/凭据/完整 `.env`** 到工单、聊天、截图或日志；排障命令只读取 `ADMIN_API_KEY_ENABLED` 等非敏感项，验证机器密钥时不要在命令行回显密钥。
 - **不要配置循环链/远程上游环**（如 A→B→A、B→C→B），也不要依赖环的“有限成功”；超限/成环在 8 跳内受限，可能影响账号状态。
 - **不要把未接入 XYHELPER 接入点的兼容网关/普通代理当作远程上游**，也不要让透明反代改写鉴权或缓冲流式响应；v68 起远程上游权限是**用户级**，不要给管理员或普通用户开启「允许作为远程上游」（其全部 API Key 都会继承；确需作为远程上游时用专用 peer 用户），也不要在 `/admin/api-keys` 寻找按 Key 开关。v69 起「远程上游不使用套餐/订阅」同样是用户级：开启后套餐限额不再限制 peer 流量，不要在大额钱包/共用用户上随意开启，需以有限钱包余额/充值控制并监控；该选项仅在 peer 权限开启时生效。
+- **不要手工删除/修改 Share 表或直接改账号来源/Share 同步标记**（除官方回滚/文档流程且有备份）；不要用回滚 v69 代替「结束 Share 对接」；不要为 Share 临时故障随意改 Share 地址（会重置旧绑定）；不要在未备份时结束对接/回滚；不要把 Share 使用码/APIAUTH 粘贴到工单/聊天/截图/日志（本应用不保存使用码、不写日志；管理页不回显 APIAUTH）。
 - **不要在管理后台之外直接改数据库设置**（除官方脚本/文档明确的应急步骤）；不要用旧环境变量覆盖产品设置。
 - **不要在排查时使用 `--force` 升级或启用 watchtower 自动更新**，除非已确认可以接受中断进行中的生成。
