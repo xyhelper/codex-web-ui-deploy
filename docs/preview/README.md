@@ -42,9 +42,9 @@
 
 ![上游网关](../images/admin-gateway.png)
 
-### 远程 Codex Web UI 上游账号（v67）
+### 远程 Codex Web UI 上游账号（v67 起；v68 用户级权限）
 
-v67 起 `/admin/accounts` 支持「添加远程上游」：把另一套 v67+ Codex Web UI 实例作为远程上游账号加入账号池，支持 A→B→C 链式转发（最多 8 跳 Codex Web UI 远程转发，透明反代不计）。每跳使用对端专用 API Key，并对端管理员在 `/admin/api-keys` 开启「允许作为远程上游」；添加后先「测试连接」再「验证接入点」，未验证账号不参与调度。以下截图来自测试环境（地址、Key 均为测试数据，Key 已掩码）。
+v67 起 `/admin/accounts` 支持「添加远程上游」：把另一套 Codex Web UI 实例（推荐 v68+）作为远程上游账号加入账号池，支持 A→B→C 链式转发（最多 8 跳 Codex Web UI 远程转发，透明反代不计）。**v68 起远程上游权限改为用户级**：对端管理员在 `/admin/users` 为对应用户开启「允许作为远程上游」，开启后该用户已有和未来新建的全部 API Key 均可作为远程上游；`/admin/api-keys` 只读展示派生状态（不再有按 Key 开关）。添加后先「测试连接」再「验证接入点」，未验证账号不参与调度。以下截图来自测试环境（地址、Key 均为测试数据，Key 已掩码；界面语言为测试环境设置）。
 
 **远程上游账号列表（类型筛选、状态徽标、地址/掩码 Key、模型范围、行内测试/验证）**
 
@@ -54,7 +54,11 @@ v67 起 `/admin/accounts` 支持「添加远程上游」：把另一套 v67+ Cod
 
 ![添加远程上游账号](../images/admin-remote-account-dialog.png)
 
-**测试连接与验证接入点结果**
+**测试连接成功**
+
+![测试连接成功](../images/admin-remote-account-test-ok.png)
+
+**验证接入点通过**
 
 ![验证接入点通过](../images/admin-remote-account-verified.png)
 
@@ -62,11 +66,23 @@ v67 起 `/admin/accounts` 支持「添加远程上游」：把另一套 v67+ Cod
 
 ![验证失败示例](../images/admin-remote-account-test-failed.png)
 
-**B 侧：API Key 列表中的「允许作为远程上游」开关与徽标（开启后仅该 Key 可用于远程上游）**
+**B 的 API Key 所属用户未开启「允许作为远程上游」时的测试连接失败（v68 权限错误示例）**
 
-![API Key 远程上游权限](../images/admin-api-key-remote-upstream.png)
+![权限错误示例](../images/admin-remote-account-permission-error.png)
 
-配置与验证步骤见[上游接入点指南 §4](../config/upstream.md#4-远程-codex-web-ui-上游账号链式v67)；管理端说明见[管理后台配置指南](../config/admin.md)。
+**B 侧：用户管理 `/admin/users` 的「允许作为远程上游」开关与徽标（开启后该用户全部 API Key 继承；关闭后全部失效）**
+
+![用户级远程上游权限-开启](../images/admin-users-remote-peer.png)
+
+![用户级远程上游权限-关闭](../images/admin-users-remote-peer-off.png)
+
+**B 侧：API Key 页面只读展示用户级远程上游权限（v68 不再有按 Key 开关；开启时显示派生徽标，未开启时显示 `—`，并提供「前往用户管理」入口）**
+
+![API Key 远程上游权限-开启](../images/admin-api-key-remote-upstream.png)
+
+![API Key 远程上游权限-关闭](../images/admin-api-key-remote-upstream-off.png)
+
+配置与验证步骤见[上游接入点指南 §4](../config/upstream.md#4-远程-codex-web-ui-上游账号链式v67)；管理端说明见[管理后台配置指南](../config/admin.md)。旧 v67 按 Key 权限的兼容、v67→v68 合并与回滚见[升级与回滚](../config/upgrade.md)。
 
 ### 模型与价格
 

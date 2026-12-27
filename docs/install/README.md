@@ -9,7 +9,7 @@
 - **基础工具**：`git`、`curl`、`openssl`；备份/恢复脚本另需 `python3`（Ubuntu/Debian 默认自带）。
 - **网络**：服务器需能拉取 `ghcr.io` 与 Docker Hub 镜像；能访问你选择的上游网关；对外服务需要域名 + TLS（推荐 Caddy 自动证书）。
 - **XYHELPER 接入点**：本机 Codex 账号与远程 Codex Web UI 上游链的末端**仅支持 XYHELPER 接入点**（从 xyhelper 官方渠道获取）；本机 Codex 账号在管理后台 `/admin/gateway` 配置接入点地址；使用链式远程上游时，A 的 `/admin/gateway` 只服务本机 Codex 账号，纯远程可保持未配置，但链末端必须连接 XYHELPER 接入点。不支持其他代理/自建反代/第三方中转；实例之间的多级透明反代须原样透传鉴权与流式响应；未接入 XYHELPER 接入点的兼容网关不受支持。详见 [上游接入点指南](../config/upstream.md)。
-- **Codex 账号**：`auth.json` / accessToken / OAuth 授权链接；或**远程 Codex Web UI 上游账号**（v67，另一套 v67+ Codex Web UI 实例；需对端专用 API Key 且对端管理员开启「允许作为远程上游」）；在管理后台导入/添加。
+- **Codex 账号**：`auth.json` / accessToken / OAuth 授权链接；或**远程 Codex Web UI 上游账号**（v67 起；推荐对端 v68+；需对端用户在 `/admin/users` 开启「允许作为远程上游」，该用户全部 API Key 继承）；在管理后台导入/添加。
 - **管理员权限**：建议以 `root` 运行安装/升级/备份/迁移（`data/objects` 需设为容器用户 `10001:101`；`tar` 整目录迁移需保留属主）；`APP_PORT` 默认 8002（仅本机）。
 - **数据持久化**：全部位于部署目录 `./data/`（`data/postgres/`、`data/objects/`，相对路径绑定挂载，不使用 Docker 命名卷）；停止服务后可直接打包整个部署目录迁移，见 [数据目录与整目录迁移](../../README.md#数据目录与整目录迁移)。
 
@@ -106,7 +106,7 @@ docker compose ps
 docker compose logs --tail=50 app
 ```
 
-首次启动会自动执行数据库迁移（当前镜像 v67 对应迁移 67；v67 新增远程上游账号与 API Key 远程上游权限，无新增环境变量），并创建 `./data/postgres` 与 `./data/objects`。可检查：
+首次启动会自动执行数据库迁移（当前镜像 v68 对应迁移 68；v67 新增远程上游账号，v68 将远程上游权限改为用户级并迁移旧按 Key 权限；无新增环境变量），并创建 `./data/postgres` 与 `./data/objects`。可检查：
 
 ```bash
 ls -ld data data/postgres data/objects
@@ -231,7 +231,7 @@ HSTS_MAX_AGE=31536000
 6. 备份 `.env`（尤其 `CREDENTIALS_ENCRYPTION_KEY`）与 `data/`（DB 与 `data/objects`），或停止服务后整目录打包；
 7. 验证：登录 → 聊天 → 用量/额度 → 上传附件 → 管理员告警/日志。
 
-**链式远程上游（可选，v67+）**：如需把另一套 Codex Web UI 实例作为远程上游账号（A→B→C…，最多 8 跳 Codex Web UI 远程转发；不要配置循环）：先将下游升级到 v67+ → 各下游管理员在 `/admin/api-keys` 为专用 API Key 开启「允许作为远程上游」→ 自下而上在 B 添加/验证 C、在 A 添加/验证 B → A 发起真实聊天确认。无新增环境变量，迁移 67 自动执行；A 的 `/admin/gateway` 只服务本机 Codex 账号，纯远程/链式可保持未配置，链末端必须连接 XYHELPER 接入点。循环/超限会在 8 跳内被拒绝或在末端终止，不要依赖环；详见[上游接入点指南 §4](../config/upstream.md#4-远程-codex-web-ui-上游账号链式v67)。
+**链式远程上游（可选，v67 起；v68 用户级权限）**：如需把另一套 Codex Web UI 实例作为远程上游账号（A→B→C…，最多 8 跳 Codex Web UI 远程转发；不要配置循环）：先将下游升级到 **v68+** → 各下游管理员在 **`/admin/users`** 为专用 peer 用户开启「允许作为远程上游」（该用户已有和未来新建的全部 API Key 继承；`/admin/api-keys` 只读展示；轮换 Key 无需重开；不要与管理员/普通用户共用）→ 自下而上在 B 添加/验证 C、在 A 添加/验证 B → A 发起真实聊天确认。无新增环境变量，迁移 68 自动执行；v67→v68 升级会把旧按 Key 权限合并到所属用户，升级后请在 `/admin/users` 复核。A 的 `/admin/gateway` 只服务本机 Codex 账号，纯远程/链式可保持未配置，链末端必须连接 XYHELPER 接入点。循环/超限会在 8 跳内被拒绝或在末端终止，不要依赖环；详见[上游接入点指南 §4](../config/upstream.md#4-远程-codex-web-ui-上游账号链式v67)。
 
 ## 7. 常用管理命令
 
