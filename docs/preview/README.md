@@ -198,6 +198,22 @@ v72 起，`/admin/accounts` 的「添加远程上游账号」/编辑远程账号
 
 > 规则、错误、已上传文件/pinned、聊天故障切换、链式每跳独立与升级/回滚见 [上游接入点指南 §4.5](../config/upstream.md#45-文件接口开关v72)；管理页说明见 [管理后台配置指南](../config/admin.md#codex-账号adminaccounts)。
 
+### Cloudflare Email Service 发信（v73）
+
+v73 起 `/admin/email`「发信服务」（原「SMTP」）新增**服务提供商**选择：**SMTP**（默认，既有行为不变）或 **Cloudflare Email Service**（REST API）；切换提供商不清空另一套配置/凭据。Cloudflare 模式填写 **Cloudflare Account ID**（32 位十六进制）与 **Cloudflare API Token**（只写、加密存储、只显示掩码与已配置；留空=保留、勾选清除并保存=删除；需 `Email Sending: Edit`；不回显于页面/API/日志/Outbox），发件人/Reply-To 与 SMTP 共用；页面同时提供 Cloudflare SMTP 替代路径提示（`smtp.mx.cloudflare.net` / `465` / `tls` / 用户名 `api_token` / 密码 API Token）与使用说明（域名 onboard、Token 权限、免费套餐仅已验证目标地址、「测试连接」只校验 Token、「发送测试邮件」验证实际发信）。**未使用真实 Cloudflare 凭据在 CI/生产验证发信**；以下截图来自测试环境（**英文界面**；仅测试数据：本地 fake Cloudflare API、测试 Account ID、回环 `public_base_url`，**不含真实/明文 Token**——页面只显示已配置掩码状态 `••••2026` 与输入框占位点）。
+
+> 英文标签对应：`Email & notifications`=「邮件与通知」、`Email delivery`=「发信服务」、`Email provider`=「发信服务提供商」、`Provider`=「服务提供商」、`Cloudflare Email Service`、`Enable email delivery`=「启用邮件服务」、`Cloudflare Email Service connection`=「Cloudflare Email Service 连接」、`Cloudflare Account ID`、`Cloudflare API Token`、`Clear saved Cloudflare API Token`=「清除已保存的 Cloudflare API Token」、`Save settings`=「保存设置」、`Test connection`=「测试连接」、`Send test email`=「发送测试邮件」、`Test result`=「测试结果」、`Queue`=「队列」。
+
+**`/admin/email` →「Email delivery / 发信服务」Cloudflare Email Service 模式：`Email provider`（启用邮件服务已开、服务提供商=Cloudflare Email Service）、Cloudflare SMTP 替代提示/文档入口、Cloudflare Account ID、只写 API Token（输入框仅占位点；状态行 `Cloudflare API Token configured (••••2026, hidden)` 仅显示掩码/已配置；留空保持、需 Email Sending: Edit）、清除已保存 Token 选项与 `Cloudflare Email Service notes`；顶部为保存成功提示（测试数据）**
+
+![Cloudflare Email Service 设置](../images/cloudflare-email-settings.png)
+
+**Cloudflare 测试连接失败安全文案示例（`403/10102`：API Token 缺少 `Email Sending: Edit` 权限）：顶部 toast 与 `Test result` 内联错误均显示 `Cloudflare connection verification failed: Cloudflare API Token lacks email sending permission (Email Sending: Edit required).`（中文：`Cloudflare 连接校验失败：Cloudflare API Token 缺少发信权限（需要 Email Sending: Edit）`）；同屏可见发件人名称/地址、Reply-To、**回环测试的站点公开地址（`http://127.0.0.1:<port>`）**、管理员收件人、投递策略（最大重试/队列保留/每分钟上限）及测试收件人/模板/语言、`Test connection`/`Send test email`；页面无 Token 明文**
+
+![Cloudflare 测试连接失败安全文案](../images/cloudflare-email-error-or-outbox.png)
+
+> Cloudflare 前置（域名 onboard、Token `Email Sending: Edit`、免费套餐 Verified Destination Addresses、限制）、错误码表、Outbox 自动/非自动重试与手动重试、SMTP 替代路径、`CLOUDFLARE_EMAIL_API_BASE` 与 v72 回滚见 [故障排查 §3.16](../config/troubleshooting.md#316-cloudflare-email-service-发信v73) 与 [管理后台配置指南](../config/admin.md#邮件与通知adminemail)。
+
 ## 其他页面
 
 - 套餐与订单 `/admin/plans`、支付设置 `/admin/payments`、充值卡 `/admin/cards`

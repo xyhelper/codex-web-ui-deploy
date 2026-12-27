@@ -37,7 +37,7 @@ curl -X POST "http://127.0.0.1:8002/api/admin/users" \
 | 图片生成 | 开启；每张 `$0.05`、每回复最多 4 张 |
 | 联网搜索 / 自动上下文压缩 | 开启（`live` / `medium`、90%） |
 | 支付 | 启用支付总开关、仅钱包可用；在线渠道全部关闭；无分组/套餐 |
-| 注册 / 邮箱 / SMTP / 邮箱验证码登录 | 全部关闭；未配置 SMTP |
+| 注册 / 邮箱 / 发信服务 / 邮箱验证码登录 | 全部关闭；发信服务默认 **SMTP**、未配置；v73 可选 **Cloudflare Email Service**（需 Cloudflare Account ID、只写 API Token、已 onboard 域名；默认仍 SMTP） |
 | API Key、内容审计、MCP、告警中心 | 全部关闭；用户级「允许作为远程上游」（v68）与「远程上游不使用套餐/订阅」（v69）默认关闭；API Key 页面只读展示权限派生状态，无按 Key 计费设置 |
 | 请求日志 | 开启，保留 30 天 |
 | 自动续费 | 用户订阅默认关闭（需用户在套餐页主动开启）；系统自动续费调度默认开启 |
@@ -54,11 +54,11 @@ curl -X POST "http://127.0.0.1:8002/api/admin/users" \
 - [ ] **导入 Codex 账号**：`/admin/accounts` 导入 `auth.json`/`accessToken`/`xyhelpertoken`，或用"授权链接添加"；确认账号状态正常、`/healthz` 的 `accounts.usable > 0`。也可用远程 Codex Web UI 上游账号（见下方可选步骤）。
 - [ ] **（可选）链式远程上游**：升级 B/C 等下游到 **v69+** → 各下游管理员在 `/admin/users` 为专用 peer 用户开启「允许作为远程上游」（该用户全部 Key 继承；`/admin/api-keys` 只读展示）→ 如需 peer 请求只扣钱包、不消耗套餐/订阅，同时开启「远程上游不使用套餐/订阅」并确保钱包余额充足 → 自下而上在 B 添加/验证 C、在 A 添加/验证 B → A 发起真实聊天确认。无新增环境变量，迁移 69 自动执行；A 的 `/admin/gateway` 只服务本机 Codex 账号，纯远程/链式可保持未配置，链末端必须连接 XYHELPER 接入点；最多 8 跳且不要配循环；v67→v68 升级后复核旧按 Key 权限合并后的用户标记，v69 升级后复核 「不使用套餐」设置与钱包；v72：A 升级到 v72+ 后，按对端/端到端文件支持情况在 `/admin/accounts` 设置远程账号「支持文件接口（/v1/files）」（默认开启；关闭后仅不参与文件/附件/pin，普通聊天不受影响；本机 Codex 始终支持；修改开关不重置验证）。详见[上游接入点指南 §4](./upstream.md#4-远程-codex-web-ui-上游账号链式v67)与[§4.5 文件接口开关](./upstream.md#45-文件接口开关v72)。
 - [ ] **（可选）Share 对接**：`/admin/plans` 准备默认/PLUS 套餐 → `/admin/email` 按需启用 SMTP → `/admin/share` 填写 Share 地址/APIAUTH、验证码模式、套餐映射、同步设置 → 测试连接 → 保存并启用「Share 对接」与「允许 Share 使用码登录」→ 用测试 Share 使用码验证首次绑定/双登录/套餐同步 → 再开放。不启用时默认关闭、不影响既有功能；关停/离线结束对接见 [Share 对接指南](./share.md)。
-- [ ] **（可选）版本与更新**：打开 `/admin/about` 确认当前版本/提交/构建时间与迁移版本（当前 72）；需要时点「立即检查」；如为离线/内网可关闭自动检查，或按需设置 `UPDATE_CHECK_SOURCE`；看到更新提示后按 `./deploy.sh --backup` 升级（不会自动升级）。
+- [ ] **（可选）版本与更新**：打开 `/admin/about` 确认当前版本/提交/构建时间与迁移版本（当前 73）；需要时点「立即检查」；如为离线/内网可关闭自动检查，或按需设置 `UPDATE_CHECK_SOURCE`；看到更新提示后按 `./deploy.sh --backup` 升级（不会自动升级）。
 - [ ] **核对模型与价格**：`/admin/models` 检查内置 12 条价格是否符合预期，按需调整或隐藏模型。
 - [ ] **创建用户并给额度**：`/admin/users` 创建用户（默认额度 `$0`），用"调整额度"增加/扣减余额（并填写原因）；按需设置可用模型与并发。若要用自助注册，先做后面的邮件与注册，再开放。
 - [ ] **检查系统设置**：`/admin/settings` 核对图片价格、联网搜索、自动压缩、附件/听写/Skills 开关与 OAuth 端点；改动"重启后生效"字段后重启应用。
-- [ ] **（按需）开启注册与邮件**：先在 `/admin/email` 配置真实 SMTP → 测试连接 → 测试发送 → 启用邮件服务，再到 `/admin/registration` 开启注册、验证/审核与域名白名单。
+- [ ] **（按需）开启注册与邮件**：先在 `/admin/email`「发信服务」选择并配置发信方式——默认 **SMTP**（可继续用现有 SMTP，或使用 Cloudflare SMTP：`smtp.mx.cloudflare.net:465` / `tls` / 用户名 `api_token` / 密码 API Token）；v73 也可选 **Cloudflare Email Service（REST）**（Account ID、只写 API Token、发件人；需先完成域名 onboard、Token 具备 Email Sending: Edit、免费套餐目标地址已验证）→ 测试连接 → 发送测试邮件（真实发信）→ 启用邮件服务，再到 `/admin/registration` 开启注册、验证/审核与域名白名单。
 - [ ] **（按需）开启在线支付**：`/admin/plans` 建分组与套餐；`/admin/payments` 配置 Public Base URL、汇率与渠道凭证；确认回调地址可从公网访问。
 - [ ] **（按需）切换对象存储**：`/admin/storage` 默认使用本地对象目录 `./data/objects`；如改用 S3/R2，需先准备桶与访问凭据，测试连接后再"保存并应用"，并调整备份方案（`./data/objects` + 桶）。
 - [ ] **监控与备份**：设置 `METRICS_TOKEN`、配置定时备份（`scripts/backup.sh` 备份数据库 + `./data/objects`，需 `python3`）与告警；确认 HTTPS 正常后再设 `HSTS_MAX_AGE`；真实聊天验证通过。
@@ -88,7 +88,7 @@ curl -X POST "http://127.0.0.1:8002/api/admin/users" \
 | 14 | 工具与技能 | `/admin/tools` | Skills 管理/导入/预设/版本回滚；MCP 设置、服务器与调用审计 | Skills 默认启用；MCP 与需审批工具默认关闭 |
 | 15 | 系统设置 | `/admin/settings` | 图片/搜索/压缩/功能/OAuth（即时生效）+ 维护/后台任务/调度/自动续费（重启生效） | 请求日志设置在 `/admin/request-logs` |
 | 16 | 注册与认证 | `/admin/registration` | 注册策略、邮箱验证/审核、验证码登录、域名白名单、限流、待处理与事件 | 默认关闭；开启前必须先启用邮件服务 |
-| 17 | 邮件与通知 | `/admin/email` | SMTP、模板、通知事件、发送队列 | 默认关闭、无 SMTP；需管理员填写真实 SMTP 并测试 |
+| 17 | 邮件与通知 | `/admin/email` | 发信服务（SMTP 默认 / Cloudflare Email Service REST，v73）、模板、通知事件、发送队列 | 默认关闭；发信服务默认 SMTP、未配置；v73 Cloudflare 可选（需 Account ID/只写 Token/已 onboard 域名）；需管理员配置并测试连接/发送测试邮件 |
 | 18 | Share 对接 | `/admin/share` | Share 使用码登录/首次绑定、套餐映射与同步、绑定进度、未绑定导出、结束对接/重新接入 | 默认关闭；需 Share 地址/APIAUTH/默认套餐；详见 [Share 对接指南](./share.md) |
 | 19 | 版本 | `/admin/about` | 版本与更新：查看当前版本/提交/构建时间/迁移版本、更新状态、立即检查/忽略版本、自动检查开关与间隔（v71） | 自动检查默认开启（6 小时）；只读公开 GHCR 标签；**不自动升级**；详见[版本与更新](#版本与更新adminabout) |
 
@@ -212,13 +212,22 @@ curl -X POST "http://127.0.0.1:8002/api/admin/users" \
 
 ### 邮件与通知（`/admin/email`）
 
-- 默认关闭、无 SMTP；需要管理员填写真实 SMTP 并测试。**本部署包不包含邮件服务，文档也不声称已实测外部 SMTP。**
-- 标签页：SMTP、模板、事件、队列。
-  - **SMTP**：服务器、端口（常见 587 STARTTLS / 465 TLS）、加密方式（none/starttls/tls）、用户名与密码（成对；密码只写不回显）、发件人名称/邮箱、回复邮箱、站点公开地址（用于邮件链接，启用时必填）、管理员收件人、重试次数、队列保留天数、每分钟最大发送数。保存后可"测试连接"与"测试发送"。
+- 默认关闭；**发信服务提供商默认 SMTP**（v73 起可在 `/admin/email` →「发信服务」选择 **SMTP** 或 **Cloudflare Email Service（REST）**）。**本部署包不包含邮件服务/Cloudflare 账户；文档不声称已用真实 Cloudflare 凭据验证发信**——协议/错误映射经本地 fake API 与 E2E 验证，真实发信需管理员配置自己的账户后用「发送测试邮件」确认。
+- 标签页：**发信服务**（原「SMTP」；v73）、模板、事件、队列。
+  - **发信服务 → 服务提供商**：`SMTP`（默认）或 `Cloudflare Email Service`（v73）。切换提供商**不会清空另一套配置/密钥**（切回 SMTP 无需重填 SMTP 密码；切回 Cloudflare 无需重填 Token）；已入队未发送邮件在发送时使用**当前**提供商。
+  - **SMTP 模式（默认）**：服务器、端口（常见 587 STARTTLS / 465 TLS）、加密方式（none/starttls/tls）、用户名与密码（成对；密码只写不回显）、发件人名称/邮箱、回复邮箱、站点公开地址（用于邮件链接，启用时必填）、管理员收件人、重试次数、队列保留天数、每分钟最大发送数；保存后可「测试连接」与「发送测试邮件」。
+    - **Cloudflare SMTP 替代路径**：也可继续用现有 SMTP 模式连接 Cloudflare：主机 `smtp.mx.cloudflare.net`、端口 `465`、加密 `tls`、用户名 `api_token`、密码为 Cloudflare API Token；Cloudflare 仅支持 465 隐式 TLS + AUTH PLAIN/LOGIN，不支持 587/STARTTLS；此路径不依赖 v73 的 Cloudflare REST 字段。
+  - **Cloudflare Email Service（REST，v73）**：填写 **Cloudflare Account ID**（32 位十六进制）、**Cloudflare API Token**（只写、加密存储；保存后只显示掩码与已配置；留空=保留、勾选清除并保存=删除；需 **Email Sending: Edit** 权限，账户级推荐/用户级亦可；不会在 API/页面/日志/Outbox 回显）、**发件人名称/发件人地址/Reply-To**（与 SMTP 共用；发件地址域名须已 onboard）。公共字段（站点公开地址、默认语言、管理员收件人、通知事件、最大重试次数、队列保留天数、每分钟发送上限）与 SMTP 共用、校验不变。
+    - **前置条件**（Cloudflare 侧）：域名使用 Cloudflare DNS 并在 Cloudflare 控制台 Email Service → Email Sending **Onboard Domain**（按控制台添加 MX/SPF/DKIM/DMARC；DNS 生效可能需数分钟至数小时）；Token 至少具备 **Email Sending: Edit**；发件地址域名须为已 onboard 域名；**免费套餐只能发送到账户中已验证的目标地址**（需在 Cloudflare 添加 Verified Destination Addresses；付费套餐可发任意收件人）；每日额度/突发限流受 Cloudflare 套餐限制。本应用不自动配置 DNS/DKIM/SPF/DMARC/抑制名单/目标地址/额度。
+    - **「测试连接」vs「发送测试邮件」**：Cloudflare 模式下「测试连接」只校验配置与 API Token 是否有效（账户级 Token 校验，401/403 时回退用户级校验），**不发信**，不代表具备发信权限/域名已 onboard/目标地址符合套餐；「发送测试邮件」按当前提供商**真实发信**，会暴露缺权限（403/10102）、域名未配置（403/10204）、免费套餐目标地址限制（403/10208）、限流/额度（429/10004）等；建议每次配置/切换后先测试连接再发送测试邮件。发送测试邮件限每分钟 10 次；邮件关闭时只要当前提供商配置完整仍可测试。SMTP 模式测试连接仍为 SMTP 握手/STARTTLS/AUTH 校验。
+    - **启用条件**：启用邮件时要求**当前提供商**配置完整——SMTP 需 host+发件人+Public Base URL+用户名/密码配对（或既有免认证配置）；Cloudflare 需 Account ID+发件人+Public Base URL+已存 Token（Token 不可解密视为未配置/不可用）。禁用时可保存不完整的当前提供商配置；非当前提供商的已填字段仍按格式校验并保留；旧客户端/脚本 PUT 不传服务提供商时按 **SMTP** 处理（兼容）。
+    - **发送/限制**：Cloudflare REST 单收件人、无 CC/BCC/附件/自定义 Header；本应用一次只发一个收件人、无附件，符合 Cloudflare 单邮件限制（收件人合计 ≤50、主题 ≤998 字符、总大小 ≤25 MiB；以 Cloudflare 官方为准）；Cloudflare 返回 200 仅表示**接受**，不保证最终送达；发件人名称会作为 `from.name` 发送、Reply-To 非空时才发送。
+    - **Outbox/重试（v73）**：Cloudflare 的 `409/10206`（服务未就绪）、`429/10004`（限流/额度）、`500/10002`、`500/10003`、`503/10100`、网络/超时/响应异常按 Outbox 退避**自动重试**；`400`、`401`、`403`、`404`、永久退信/收件人被抑制、配置/Token 无法解密标记 **failed 且不再自动重试**（管理员修复后可在队列**手动重试**）。SMTP 失败保持既有全部重试行为。收件人仅在 `permanent_bounces`/`suppressed_recipients`（且不在 delivered/queued）时按失败处理且不重试。Outbox 只记录安全错误文案与成功时的 `message_id`，不保存 Token/Authorization/Cloudflare 原始响应体；配置不完整/Token 不可解密时不调用 Cloudflare。错误表与排查见[故障排查 §3.16](./troubleshooting.md#316-cloudflare-email-service-发信v73)。
   - **模板**：14 个内置模板 × 中文/英文（v70 新增 `share_bind_code`，用于 Share 首次绑定验证码），可按需覆盖并预览；模板变量 HTML 自动转义，无需修改代码。`email_test` 为固定测试模板。
   - **事件**：认证/安全/审核结果类邮件为必发；欢迎、支付成功、退款完成、自动续费成功/失败、新注册通知管理员等可选事件可关闭；用户也可在设置中关闭非安全类通知。
-  - **队列**：发送记录只展示元数据（不存明文正文）；可查看失败原因、重试/取消、统计。失败会按退避重试；`notifications_since` 保证首次启用不补发历史通知。
-- 生产建议：发件域配置 SPF/DKIM/DMARC；`站点公开地址` 使用正式 HTTPS；优先 starttls/tls，`none` 仅用于内网/测试；先"测试发送"再到 `/admin/registration` 开启注册/验证码登录。
+  - **队列**：发送记录只展示元数据（不存明文正文）；可查看失败原因、重试/取消、统计。失败按提供商策略自动重试或立即失败；可手动重试；`notifications_since` 保证首次启用不补发历史通知（切换提供商不重置该水位）。
+- **Cloudflare 边界**：Cloudflare Email Service 当前为 Beta（接口/错误码以 2026-12 官方文档为准）；本应用不做 Workers binding、Email Routing、附件/CC/BCC、DNS 自动配置、抑制名单管理、自动 provider fallback；单收件人；**未在 CI/生产使用真实 Cloudflare 凭据验证**，真实发信以你在 Cloudflare 控制台配置后的「发送测试邮件」与 Cloudflare Activity log/Outbox 为准。
+- 生产建议：发件域按 Cloudflare/邮件服务商要求配置 SPF/DKIM/DMARC；`站点公开地址` 使用正式 HTTPS；SMTP 优先 starttls/tls（`none` 仅内网/测试）；Cloudflare REST 需先完成域名 onboard 与 Token 权限；先「发送测试邮件」再到 `/admin/registration` 开启注册/验证码登录；保留 `CREDENTIALS_ENCRYPTION_KEY`（SMTP 密码与 Cloudflare Token 均依赖它，丢失/更换需重填）。
 
 ### Share 对接（`/admin/share`）
 
@@ -235,12 +244,12 @@ curl -X POST "http://127.0.0.1:8002/api/admin/users" \
 ### 版本与更新（`/admin/about`）
 
 - 入口：任意管理页顶栏版本链接（`v20261227-xxxxxxx` / `dev`）或左侧导航「版本」→ `/admin/about`「版本与更新」；有可用更新时导航显示提示点、所有管理页显示更新横幅（**不自动升级**）。
-- **当前版本**：镜像版本 tag、Git 提交（短/长）、构建时间、数据库迁移版本与预期迁移版本（当前 72）；两者不一致时显示迁移落后警告（`AUTO_MIGRATE=false`/迁移失败等，本页不自动执行迁移）；`dev`/未注入构建元数据时显示「开发构建」，不误报可更新。
+- **当前版本**：镜像版本 tag、Git 提交（短/长）、构建时间、数据库迁移版本与预期迁移版本（当前 73）；两者不一致时显示迁移落后警告（`AUTO_MIGRATE=false`/迁移失败等，本页不自动执行迁移）；`dev`/未注入构建元数据时显示「开发构建」，不误报可更新。
 - **更新状态**：状态徽标（已是最新 / 有可用更新 / 无法比较 / 尚未检查 / 检查失败 / 已忽略此版本）、最新版本/发布时间/镜像 digest、最近检查时间、检查源（`ghcr.io/xyhelper/codex-web-ui:latest`）与本地化错误码（检查超时/网络错误/上游返回异常状态/上游响应异常/更新源无效）/安全错误；操作 **立即检查**、**忽略此版本** / **取消忽略**、刷新；升级提示 `./deploy.sh --backup` 与本仓库升级/CHANGELOG 链接。
 - **比较规则**：以公开 GHCR `latest` 的 OCI 标签（version/revision/created）对比当前构建——提交或版本相同→已是最新；最新 `created` 晚于当前构建时间→有可用更新；`dev`/缺少构建元数据、自定义/领先构建、最新镜像缺标签→无法比较（不提示）；同提交重建不误报。检查失败时保留上次成功获取的最新信息但暂不弹横幅。
 - **更新横幅**：仅当有可用更新且未忽略、最近检查非失败时显示：「发现新版本 `<最新版本>`（当前 `<当前版本>`）」+「查看更新」→ `/admin/about` +「忽略此版本」；顶栏版本链接悬停「查看版本与更新」/当前版本 aria，导航「版本」提示点 aria「有新版本可用」。忽略会保存到服务端（所有管理员/浏览器一致），出现更新版本后重新提示；无自动升级/下载/重启按钮。
 - **检查设置**：「启用自动检查」默认**开启**、「检查间隔（小时）」默认 **6 小时**（1–168 小时，即 3600–604800 秒）；关闭后后台不再自动访问 GHCR，**手动「立即检查」仍可用**；保存记录操作者/时间。手动/后台检查单飞共享；worker 启动后异步检查，不阻塞启动。
-- **升级**：本页只提示，不下载/执行镜像、不改 `CODEX_WEB_UI_TAG`、不重启；按 [升级与回滚](./upgrade.md) 执行 `./deploy.sh --backup` 或固定 tag 受控升级，升级后刷新/点「立即检查」核对版本与迁移版本（当前 72）。回滚 v70 镜像后页面/横幅消失属预期（迁移 71 仅新增更新检查设置，v70 不读取；通常无需回滚数据库）。
+- **升级**：本页只提示，不下载/执行镜像、不改 `CODEX_WEB_UI_TAG`、不重启；按 [升级与回滚](./upgrade.md) 执行 `./deploy.sh --backup` 或固定 tag 受控升级，升级后刷新/点「立即检查」核对版本与迁移版本（当前 73）。回滚 v70 镜像后页面/横幅消失属预期（迁移 71 仅新增更新检查设置，v70 不读取；通常无需回滚数据库）。
 - **离线/自定义源**：默认只访问 `https://ghcr.io/xyhelper/codex-web-ui`（匿名 token/manifest/config 元数据，总超时约 10 秒；只读标签、不下载镜像层；仅服务端出站，可遵循 `HTTPS_PROXY` 等标准代理）。离线/内网可关闭自动检查；自建/测试公开镜像源由运维在 `.env` 设 `UPDATE_CHECK_SOURCE`（默认官方；格式 `http(s)://host[:port]/<owner>/<repo>`；非 loopback 必须 HTTPS；不可含凭据/查询参数/片段；非法值启动失败；不支持需认证的私有 registry；后台不可编辑，改后 `./deploy.sh` 或 `docker compose up -d app` 生效）。
 - **权限/隐私**：仅管理员会话或 `X-Admin-Key` 可访问 `/admin/about` 与 `/api/admin/system/version*`；不新增公开 API、不向普通用户/未登录者暴露版本信息；不发送站点/用户/会话数据、无遥测；不记录令牌/请求头/响应体，错误只记录安全摘要（超时/网络/HTTP 状态/响应异常/源非法）；失败不影响健康、登录、聊天与管理。
 
@@ -275,7 +284,7 @@ curl -X POST "http://127.0.0.1:8002/api/admin/users" \
 2. **加密根密钥**：`CREDENTIALS_ENCRYPTION_KEY` 与 `.env`、数据库/对象备份分开保存；**不要在已有数据后更换**，否则账号令牌、SMTP/支付/存储凭据与邮件队列正文无法解密。恢复备份时必须使用同一密钥。
 3. **入口安全**：保持 `APP_BIND_IP=127.0.0.1` + HTTPS 反代；不要在无 TLS 时暴露 `8002`；确认 HTTPS 正常后再设 `HSTS_MAX_AGE=31536000` 并重建应用（HSTS 会被浏览器记住）；`SESSION_TTL` 保持较短（默认 168h）。
 4. **监控指标**：设置强随机 `METRICS_TOKEN`（留空则关闭 `/metrics`）；不要把 `/metrics` 暴露到公网；Prometheus 使用 Bearer 抓取。
-5. **注册与邮件**：默认保持注册关闭；开启时至少开启邮箱验证或管理员审核，配置域名白名单与限流；先配置 SMTP 并"测试连接/测试发送"，再启用邮件；发件域配置 SPF/DKIM/DMARC；不使用 `none` 加密连接公网 SMTP。
+5. **注册与邮件（v73）**：默认保持注册关闭；开启时至少开启邮箱验证或管理员审核，配置域名白名单与限流；发件域配置 SPF/DKIM/DMARC；不使用 `none` 加密连接公网 SMTP。发信服务默认 **SMTP**；如选 **Cloudflare Email Service（REST）**：Account ID 32 位 hex、API Token 仅授予 `Email Sending: Edit`（只写/加密、不写日志/错误/Outbox）、域名先 onboard、免费套餐目标地址先验证；先用「测试连接」（仅校验 Token）再用「发送测试邮件」（真实发信）确认，再启用注册/邮件。`CLOUDFLARE_EMAIL_API_BASE` 只由运维 bootstrap 设置（通常不设；默认官方；后台不可改）；回滚 v72 前先切回 SMTP 并配置/验证。
 6. **支付与存储**：启用在线支付必须有正式 HTTPS Public Base URL，并在渠道后台验证回调；S3/R2 使用最小权限凭据与 HTTPS endpoint，桶不公开；凭据只写不回显，保存后核对生效状态。
 7. **内容审计与 MCP**：内容审计默认关闭；开启同步阻止前确认能接受延迟与失败关闭；可先只开关键词 flag 观察。MCP 保持"允许 HTTP/内网地址"关闭，只开放确认为只读的工具；需要写工具时逐次审批；开启审批/输出审计后再考虑 `allow_approval_grants`。
 8. **API Key**：非必要不开启；开启时控制每用户上限与文件保留天数；提醒用户明文 Key 只显示一次；泄露后立即在 `/admin/api-keys` 撤销。用户级「允许作为远程上游」默认关闭，仅对确需作为远程上游的**专用 peer 用户**开启（该用户全部 Key 继承，勿与管理员/普通用户共用），并单独设限额/限流/模型权限；如开启「远程上游不使用套餐/订阅」，套餐限额不再限制 peer 流量，请以有限钱包余额/充值控制消耗并监控；对端 Key 泄露时立即撤销该 Key，必要时关闭该用户权限/计费选项或禁用用户。

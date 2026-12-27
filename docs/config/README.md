@@ -24,6 +24,7 @@
 | `APP_PORT` | `8002` | app 宿主机端口 |
 | `CODEX_WEB_UI_TAG` | `latest` | 镜像 tag；可固定为 GHCR 版本 tag（如 `v20261226-c93880a`）用于受控升级/回滚 |
 | `UPDATE_CHECK_SOURCE` | 空（默认官方 `https://ghcr.io/xyhelper/codex-web-ui`） | 可选 bootstrap：版本与更新检查的公开镜像源，仅用于测试/自建公开镜像源；格式 `http(s)://host[:port]/<owner>/<repo>`，除 loopback 外必须 HTTPS，不可含凭据/查询参数/片段；不支持需认证的私有 registry；非法值启动失败；后台不可编辑（详见[升级与回滚](./upgrade.md)与 `.env.example`） |
+| `CLOUDFLARE_EMAIL_API_BASE` | 空（默认官方 `https://api.cloudflare.com/client/v4`） | 可选 bootstrap（v73）：Cloudflare Email Service REST API 基础地址，通常无需设置；仅 E2E/自建/私有 API 网关覆盖；仅允许绝对 http(s)、无用户名/密码/查询参数/片段，除 loopback 外必须 HTTPS，尾部斜杠归一；非法值启动失败；**后台不可修改**（`/admin/email` 只配置 Account ID 与 Token；详见[管理后台配置指南](./admin.md#邮件与通知adminemail)与 `.env.example`） |
 | `SESSION_TTL` | `168h` | 普通用户/管理员登录会话有效期（Go duration） |
 | `AUTO_MIGRATE` | `true` | 启动时自动执行数据库迁移；保持 `true` |
 | `HSTS_MAX_AGE` | `0` | HSTS 秒数；HTTPS 稳定后可设 `31536000` 并重启；启用后 CSP 加入 `upgrade-insecure-requests` |
