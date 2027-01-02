@@ -90,10 +90,10 @@ openssl rand -base64 32     # CREDENTIALS_ENCRYPTION_KEY（必须解码为 32 �
 ## 4. 健康检查与可观测
 
 - `GET /healthz`（无需登录）：返回 `{"status":"ok","accounts":{"usable":N,"total":N,"error":N,"next_unpause_at":...}}`；会 ping 数据库。
-  - 数据库不可用 → **503**；**零可用账号仍返回 200**（仅 liveness；账号池告警在管理后台/告警中心）。
+  - 数据库不可用 → **503**；**零可用账号仍返回 200**（仅 liveness；账号可用性告警在管理后台/告警中心）。
   - 可用于 Docker healthcheck、负载均衡探针、外部 uptime 监控。
 - `GET /metrics`（Prometheus）：仅当 `METRICS_TOKEN` 非空时启用，需 `Authorization: Bearer <METRICS_TOKEN>`；留空返回 404。不要把 `/metrics` 暴露给公网或使用弱 token。
-- 管理后台：`/admin/alerts`（Webhook/账号池告警，默认关闭）、`/admin/request-logs`（请求元数据，默认开启、保留 30 天）、`/admin/accounts` 健康条、`/admin/gateway` 接入点状态/提示、`/admin/email` 发送队列与统计。
+- 管理后台：`/admin/alerts`（Webhook/账号可用性告警，默认关闭）、`/admin/request-logs`（请求元数据，默认开启、保留 30 天）、`/admin/accounts` 健康条、`/admin/gateway` 接入点状态/提示、`/admin/email` 发送队列与统计。
 - 容器日志：`docker compose logs -f app`；`json-file` 10MB × 3 自动轮转；生产建议外接日志采集或宿主机监控 `/healthz`。
 - 应用自身不内置备份调度器；备份由 `scripts/backup.sh` + 宿主机 cron/systemd/外部定时任务触发（见[备份与恢复](./backup.md)）。
 

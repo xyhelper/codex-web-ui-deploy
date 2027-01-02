@@ -254,7 +254,7 @@ HSTS_MAX_AGE=31536000
 docker compose ps                       # 容器状态与健康
 docker compose logs -f app              # 应用日志
 docker compose logs -f postgres         # 数据库日志
-curl -fsS http://127.0.0.1:8002/healthz # 健康检查（DB + 账号池计数）
+curl -fsS http://127.0.0.1:8002/healthz # 健康检查（DB + 可用账号计数）
 docker compose exec app sh -c 'wget -qO- http://127.0.0.1:8002/healthz'
 docker compose exec postgres psql -U "$(grep '^POSTGRES_USER=' .env | cut -d= -f2-)" -d "$(grep '^POSTGRES_DB=' .env | cut -d= -f2-)"   # 进入 psql
 docker compose restart app              # 重启应用（升级请用 ./deploy.sh）
